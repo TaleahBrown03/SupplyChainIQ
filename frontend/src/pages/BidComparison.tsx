@@ -305,7 +305,7 @@ function BidMatrix({ c }: { c: Comparison }) {
   const unit = c.material.unit;
   const minUnit = Math.min(...c.bids.map((b) => b.unit_price));
   const rows: { label: string; hint?: string; render: (b: ComparisonBid) => React.ReactNode; strong?: boolean; section?: boolean }[] = [
-    { label: "Unit price", render: (b) => <>{money(b.unit_price)}<span className="text-muted-foreground">/{unit}</span>{b.unit_price === minUnit && c.bids.length > 1 && <Badge variant="info" className="ml-2">Lowest unit price</Badge>}</> },
+    { label: "Unit price", render: (b) => <>{money(b.unit_price, { cents: b.unit_price < 100 })}<span className="text-muted-foreground">/{unit}</span>{b.unit_price === minUnit && c.bids.length > 1 && <Badge variant="info" className="ml-2">Lowest unit price</Badge>}</> },
     { label: "Material cost", hint: `Unit price × ${qty(c.material.quantity)} ${unit}`, render: (b) => money(b.material_cost) },
     { label: "Freight", render: (b) => (b.freight ? money(b.freight) : <span className="text-muted-foreground">Included</span>) },
     { label: "Excluded scope", hint: "What the supplier left out of the bid", render: (b) => (b.exclusions ? <span className="text-amber-800">{b.exclusions}</span> : <span className="text-muted-foreground">None</span>) },

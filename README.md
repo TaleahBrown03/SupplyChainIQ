@@ -10,9 +10,26 @@ actually charge.
 **React** · **TypeScript** · **Tailwind CSS** · **shadcn/ui** · **Recharts** · **TanStack Table** ·
 **Python** · **FastAPI** · **pandas** · **PostgreSQL** · **pytest** · **GitHub Actions**
 
-![Bid comparison: recommended supplier and why](docs/screenshots/bid-comparison.png)
+![A walkthrough: overview, bid comparison with reasons, NYSDOT price check, order-by schedule, New York DOT bids, contract leveling, contractors, Oregon, and price trends](docs/screenshots/walkthrough.gif)
+
+## Highlights
+- **Parses real public bid data.** A PDF parser reads New York State DOT's bid tabulations for 38 contracts
+  (14,206 bid lines, 87 named contractors) and checks every bidder's items against the total printed in the
+  PDF; all of them match to the cent. Oregon DOT's 2025 workbook is loaded alongside, with a NY / OR toggle.
+- **Explains its recommendations.** Bids are compared on an evaluated total (price, freight and the cost of
+  excluded scope), filtered by whether they arrive in time, and the backend writes out why the winner won.
+- **Checks quotes against the market.** Each material's quotes are placed on the range of real NYSDOT bid
+  prices for the same pay item.
+- **Analyzes contractors.** Contracts bid and won, win rate, value won, and how far above the low bid each
+  firm was when it lost.
+- **A sample project built from a real job.** Items and quantities from NYSDOT contract D265689, with
+  budgets from real NY bid prices, so every screen shows New York data.
+- **Engineered to be checked.** All rules live in tested Python (77 pytest tests); FastAPI, PostgreSQL and a
+  React + TypeScript frontend; lint, build and tests run in GitHub Actions on every pull request.
 
 ## Contents
+- [Highlights](#highlights)
+- [Feature tour](#feature-tour)
 - [What's real and what's illustrative](#whats-real-and-whats-illustrative)
 - [Screens](#screens)
 - [Quick start](#quick-start)
@@ -24,6 +41,40 @@ actually charge.
 - [Data](#data)
 - [Development](#development)
 - [Limitations](#limitations) · [Next steps](#next-steps)
+
+## Feature tour
+**Bid comparison.** The recommended supplier and why. Here the lowest unit price loses once its freight and
+an excluded coating repair are priced in.
+
+![Bid comparison: recommended supplier, reasons, and bids side by side](docs/screenshots/bid-comparison.png)
+
+**NYSDOT price check.** Supplier quotes for epoxy-coated rebar against all 41 New York bids on the same pay
+item: NY low, median and high, with the recommended quote ringed.
+
+![NYSDOT price check for epoxy-coated rebar](docs/screenshots/price-check.png)
+
+**Overview.** What has to be bought, what is late, and how cost compares with budget, with a note saying which
+parts of the sample are real.
+
+![Procurement overview for the New York sample project](docs/screenshots/overview.png)
+
+**New York DOT bids.** Every NYSDOT contract from the July–October 2026 lettings, with a NY / OR toggle.
+
+![DOT bid results for New York](docs/screenshots/odot-bids.png)
+
+**Contract leveling.** One contract's bidders by total, with the gap to second place and outlier bids.
+
+![Bidder totals for NYSDOT contract D265689](docs/screenshots/contract-leveling.png)
+
+**Contractors.** Every named New York bidder: contracts bid and won, win rate, value won, and margin when they
+lost.
+
+![Contractor table for New York](docs/screenshots/contractors.png)
+
+**Price trends.** Producer Price Index for construction materials, steel and ready-mix, and the estimated
+cost of waiting to buy.
+
+![Material price trends and the cost of waiting](docs/screenshots/price-trends.png)
 
 ## What's real and what's illustrative
 | | Real public data | Illustrative |
@@ -53,17 +104,6 @@ project from three CSV files.
 
 The as-of date, delivery buffer and warning window are set in the bar at the top of every screen, and every
 number updates to match.
-
-<table>
-  <tr>
-    <td><img src="docs/screenshots/overview.png" alt="Overview screen" /></td>
-    <td><img src="docs/screenshots/odot-bids.png" alt="DOT bids screen" /></td>
-  </tr>
-  <tr>
-    <td align="center">Overview</td>
-    <td align="center">DOT bids</td>
-  </tr>
-</table>
 
 ## Quick start
 You need Python 3.11 or newer (CI uses 3.13), Node 20 or newer, and Docker for PostgreSQL. GitHub

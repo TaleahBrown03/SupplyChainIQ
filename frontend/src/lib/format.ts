@@ -85,14 +85,19 @@ const UPPER = new Set([
   "LLC", "LLP", "LP", "PC", "PLLC", "DBA", "JV", "USA", "US", "NY", "NYS", "NYC", "NJ", "PA", "CT", "VT", "MA",
   "II", "III", "IV", "VI", "VII", "VIII", "IX", "XI", "XII", "DOT", "NYSDOT", "ADA", "PIN", "BIN", "SFY", "CSX",
   "NHPP", "STBG", "SDF", "UHPC", "LED", "HMA", "CIP", "RT", "NB", "SB", "EB", "WB", "ITS", "MPT",
+  "NE", "NW", "SE", "SW", "ODOT",
 ]);
-// Business suffixes in their usual mixed case.
-const SUFFIX: Record<string, string> = { INC: "Inc", CORP: "Corp", CO: "Co", LTD: "Ltd", BROS: "Bros" };
+// Business suffixes and street abbreviations in their usual mixed case.
+const SUFFIX: Record<string, string> = {
+  INC: "Inc", CORP: "Corp", CO: "Co", LTD: "Ltd", BROS: "Bros",
+  ST: "St", RD: "Rd", BLVD: "Blvd", LN: "Ln", HWY: "Hwy", DR: "Dr", PKWY: "Pkwy",
+};
 const SMALL = new Set(["A", "AN", "AND", "AT", "BY", "FOR", "IN", "OF", "ON", "OR", "THE", "TO", "WITH", "OVER"]);
 
 function caseWord(word: string, first: boolean): string {
   const bare = word.replace(/[^A-Z0-9.']/g, "").replace(/\.$/, "");
   if (!bare) return word;                                         // "&", "-"
+  if (/^\d+(ST|ND|RD|TH)$/.test(bare)) return word.toLowerCase();  // 17TH -> 17th
   if (/\d/.test(bare)) return word;                               // I-684, 0050.30, 9.5
   if (/^([A-Z]\.)+[A-Z]?$/.test(bare)) return word;               // C.A.C.
   if (bare.length === 1) return word;                             // initials: "H & L", "J FLETCHER"
