@@ -8,7 +8,7 @@ const RULES = [
   { title: "Order-by date", body: <><code>need-by date − lead time − buffer</code>. Materials past that date are flagged first, then anything due within the warning window (default 14 days).</> },
   { title: "Ordered materials", body: <>Checked against the supplier's promised date: late if the promise has passed and nothing was received, at risk if the promise falls after or inside the buffer before the need-by date.</> },
   { title: "Projected cost", body: <>Per package: committed PO amounts + recommended bid totals for items not yet ordered. Items with no bids yet are carried at budget.</> },
-  { title: "ODOT bid analysis", body: <>Bidders are sorted by the total of the items listed in ODOT's file. That position can differ from ODOT's own rank, so both are shown. An item is flagged when one bid is at least 3× or at most ⅓ of the item's median price and the item is worth at least 0.5% of the low bid.</> },
+  { title: "DOT bid analysis", body: <>Bidders are sorted by the total of the items listed in each state's file. New York names its bidders and ranks them by total. Oregon doesn't publish names, and its own rank can differ from position by total, so both are shown. An item is flagged when one bid is at least 3× or at most ⅓ of the item's median price and the item is worth at least 0.5% of the low bid.</> },
   { title: "Cost of waiting", body: <>Each package's trailing 12-month PPI change (steel for Metals, ready-mix for Concrete, all construction materials otherwise), applied pro rata to the recommended bid. A planning estimate, not a forecast.</> },
 ];
 

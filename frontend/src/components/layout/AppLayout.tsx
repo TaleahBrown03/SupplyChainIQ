@@ -18,7 +18,7 @@ const NAV = [
     { to: "/suppliers", label: "Suppliers", icon: Building2 },
   ] },
   { section: "Market data", items: [
-    { to: "/odot", label: "ODOT bid results", icon: Landmark },
+    { to: "/odot", label: "DOT bids", icon: Landmark },
     { to: "/prices", label: "Price trends", icon: LineChart },
   ] },
   { section: "Admin", items: [
@@ -69,7 +69,7 @@ export function AppLayout() {
           ))}
         </nav>
         <div className="border-t border-white/10 px-5 py-4 text-[11px] leading-relaxed text-navy-400">
-          Sample project data is fictional. ODOT and BLS data are public.
+          Sample project data is fictional. DOT and BLS data are public.
         </div>
       </aside>
 

@@ -15,7 +15,7 @@ import os
 
 import pandas as pd
 from sqlalchemy import (Column, Date, Float, ForeignKey, Integer, MetaData, String, Table, Text,
-                        create_engine, delete, func, select)
+                        create_engine, delete, func, inspect, or_, select, text)
 from sqlalchemy.engine import Engine
 
 from . import engine as e
@@ -79,6 +79,10 @@ odot_bid_items = Table(
     Column("unit_price", Float),
     Column("extended_amount", Float),
     Column("vendor_ranking", Integer),
+    # Added for multi-state DOT data. NULL state means a row loaded before the
+    # column existed, which was always Oregon.
+    Column("state", String(2), index=True),
+    Column("bidder_name", Text),
 )
 
 ppi_observations = Table(
@@ -97,6 +101,14 @@ def get_engine(url: str | None = None) -> Engine:
 
 def create_schema(engine: Engine) -> None:
     metadata.create_all(engine)
+    # create_all doesn't add columns to an existing table, so add the
+    # multi-state columns to databases made before they existed.
+    have = {c["name"] for c in inspect(engine).get_columns(odot_bid_items.name)}
+    with engine.begin() as conn:
+        for col in ("state", "bidder_name"):
+            if col not in have:
+                kind = odot_bid_items.c[col].type.compile(engine.dialect)
+                conn.execute(text(f"ALTER TABLE {odot_bid_items.name} ADD COLUMN {col} {kind}"))
 
 
 def _for_db(df: pd.DataFrame, table: Table) -> pd.DataFrame:
@@ -130,22 +142,35 @@ def load_project(engine: Engine) -> dict[str, pd.DataFrame]:
     return e.validate(frames)
 
 
-# ---------------------------------------------------------------- ODOT bids
+# ---------------------------------------------------------------- DOT bids
 
-def replace_odot(engine: Engine, df: pd.DataFrame) -> None:
+STATES = ("NY", "OR")
+
+
+def _state_filter(state: str):
+    c = odot_bid_items.c.state
+    return or_(c == state, c.is_(None)) if state == "OR" else c == state
+
+
+def replace_odot(engine: Engine, df: pd.DataFrame, state: str = "OR") -> None:
+    """Replace one state's DOT bid rows (other states are kept)."""
+    df = df.assign(state=state)
     with engine.begin() as conn:
-        conn.execute(delete(odot_bid_items))
+        conn.execute(delete(odot_bid_items).where(_state_filter(state)))
         _for_db(df, odot_bid_items).to_sql(odot_bid_items.name, conn, if_exists="append",
                                            index=False, chunksize=5000)
 
 
-def load_odot(engine: Engine) -> pd.DataFrame | None:
-    """ODOT rows prepared for analysis, or None when the table is empty."""
+def load_odot(engine: Engine, state: str = "OR") -> pd.DataFrame | None:
+    """One state's DOT rows prepared for analysis, or None when it has none."""
     with engine.connect() as conn:
-        df = pd.read_sql(select(odot_bid_items).order_by(odot_bid_items.c.id), conn)
+        df = pd.read_sql(select(odot_bid_items).where(_state_filter(state))
+                         .order_by(odot_bid_items.c.id), conn)
     if df.empty:
         return None
     df = df.drop(columns="id")
+    if df["bidder_name"].isna().all():
+        df = df.drop(columns="bidder_name")
     df["contract_no"] = df["contract_no"].astype(str)
     df["item_no"] = df["item_no"].astype(str)
     return rb.prepare(df)
@@ -180,3 +205,10 @@ def counts(engine: Engine) -> dict[str, int]:
     with engine.connect() as conn:
         return {t.name: conn.execute(select(func.count()).select_from(t)).scalar_one()
                 for t in metadata.sorted_tables}
+
+
+def odot_counts(engine: Engine) -> dict[str, int]:
+    """DOT bid rows per state."""
+    with engine.connect() as conn:
+        return {s: conn.execute(select(func.count()).select_from(odot_bid_items)
+                                .where(_state_filter(s))).scalar_one() for s in STATES}

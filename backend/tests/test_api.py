@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from sciq import api, db, seed
 from sciq import engine as e
+from sciq import real_bids as rb
 
 
 @pytest.fixture(scope="module")
@@ -107,14 +108,32 @@ def test_import_replaces_data_then_reset_restores(client):
 def test_odot_endpoints(client):
     if client.get("/api/meta").json()["has_odot"] is False:
         pytest.skip("ODOT data not present")
-    s = client.get("/api/odot/summary").json()
+    OR = {"state": "OR"}  # the default state is NY; these checks are Oregon's
+    s = client.get("/api/odot/summary", params=OR).json()
     assert s["headline"]["contracts"] == 59
     cno = s["contracts"][0]["contract_no"]
-    c = client.get(f"/api/odot/contracts/{cno}").json()
+    c = client.get(f"/api/odot/contracts/{cno}", params=OR).json()
     assert c["bidders"] and len(c["totals"]) == len(c["bidders"])
-    assert client.get("/api/odot/contracts/NOPE").status_code == 404
-    b = client.get("/api/odot/benchmark", params={"item_no": "0640-0100000M"}).json()
+    assert client.get("/api/odot/contracts/NOPE", params=OR).status_code == 404
+    b = client.get("/api/odot/benchmark", params={"item_no": "0640-0100000M", **OR}).json()
     assert b["contracts"] == len(b["rows"]) > 0
+
+
+def test_dot_endpoints_default_to_new_york(client):
+    if not rb.NYSDOT_CSV.exists():
+        pytest.skip("NYSDOT data not present")
+    s = client.get("/api/odot/summary").json()
+    assert s == client.get("/api/odot/summary", params={"state": "NY"}).json()
+    assert s["headline"]["contracts"] == 38
+    c = client.get("/api/odot/contracts/D265824").json()
+    assert c["bidders"] == ["ROAD SAFETY SYSTEMS LLC", "J FLETCHER CREAMER & SON INC", "ELDERLEE INC"]
+    assert [round(t["total"], 2) for t in c["totals"]] == [406247.0, 595740.0, 751871.0]
+    # An Oregon contract isn't found under New York, and vice versa.
+    or_cno = client.get("/api/odot/summary", params={"state": "OR"}).json()["contracts"][0]["contract_no"]
+    assert client.get(f"/api/odot/contracts/{or_cno}").status_code == 404
+    assert client.get("/api/odot/contracts/D265824", params={"state": "OR"}).status_code == 404
+    assert client.get("/api/odot/items").json()
+    assert client.get("/api/odot/summary", params={"state": "TX"}).status_code == 422
 
 
 def test_prices_and_escalation(client):
@@ -139,3 +158,23 @@ def test_db_round_trip_matches_csv(client):
             a[name].sort_values(a[name].columns[0]).reset_index(drop=True)[b[name].columns],
             b[name].sort_values(b[name].columns[0]).reset_index(drop=True),
             check_dtype=False)
+
+
+def test_old_database_gets_state_columns(tmp_path):
+    """A database made before the multi-state change is upgraded in place, and
+    its existing rows (always Oregon) are found under state=OR."""
+    from sqlalchemy import text
+    eng = db.get_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with eng.begin() as conn:
+        conn.execute(text("CREATE TABLE odot_bid_items (id INTEGER PRIMARY KEY, bid_date DATE NOT NULL, "
+                          "year INTEGER, quarter VARCHAR(4), contract_no VARCHAR(20) NOT NULL, region INTEGER, "
+                          "project_name TEXT, item_no VARCHAR(20) NOT NULL, item_description TEXT, "
+                          "units VARCHAR(20), quantity FLOAT, unit_price FLOAT, extended_amount FLOAT, "
+                          "vendor_ranking INTEGER)"))
+        conn.execute(text("INSERT INTO odot_bid_items (bid_date, quarter, contract_no, region, project_name, "
+                          "item_no, item_description, units, quantity, unit_price, extended_amount, "
+                          "vendor_ranking) VALUES ('2025-01-09', 'Q1', '1', 1, 'P', 'A', 'X', 'EACH', 1, 5, 5, 1)"))
+    db.create_schema(eng)
+    assert db.odot_counts(eng) == {"NY": 0, "OR": 1}
+    assert db.load_odot(eng, "OR")["bidder"].tolist() == ["Rank 1"]
+    assert db.load_odot(eng, "NY") is None

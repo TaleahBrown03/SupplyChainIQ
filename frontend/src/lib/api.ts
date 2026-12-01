@@ -91,6 +91,7 @@ export interface OdotContract {
 export interface OdotHeadline {
   contracts: number; bid_lines: number; first_bid: string; last_bid: string; low_bid_value: number;
   median_bidders: number; median_gap_to_second: number; rank1_mismatch: number;
+  contractors: number | null;
 }
 
 export interface OdotLine {
@@ -175,16 +176,22 @@ export const useSupplier = (name: string | undefined) =>
 export const useEscalation = (delay: number) =>
   useProject<Escalation>("escalation", "/api/prices/escalation", { delay_months: delay });
 
-export const useOdotSummary = () =>
-  useQuery({ queryKey: ["odot", "summary"], queryFn: () => request<{ headline: OdotHeadline; contracts: OdotContract[] }>("/api/odot/summary") });
-export const useOdotContract = (cno: string | undefined) =>
-  useQuery({ queryKey: ["odot", "contract", cno], enabled: !!cno, placeholderData: keepPreviousData,
-    queryFn: () => request<OdotContractDetail>(`/api/odot/contracts/${encodeURIComponent(cno!)}`) });
-export const useOdotItems = () =>
-  useQuery({ queryKey: ["odot", "items"], queryFn: () => request<OdotItem[]>("/api/odot/items") });
-export const useBenchmark = (item: OdotItem | undefined) =>
-  useQuery({ queryKey: ["odot", "bench", item?.item_no, item?.item], enabled: !!item, placeholderData: keepPreviousData,
-    queryFn: () => request<Benchmark>(`/api/odot/benchmark?${new URLSearchParams({ item_no: item!.item_no, item: item!.item })}`) });
+/** Which state's DOT bids to show. New York names its bidders; Oregon doesn't. */
+export type DotState = "NY" | "OR";
+const dotPath = (path: string, state: DotState, extra: Record<string, string> = {}) =>
+  `${path}?${new URLSearchParams({ ...extra, state })}`;
+
+export const useOdotSummary = (state: DotState) =>
+  useQuery({ queryKey: ["odot", state, "summary"], placeholderData: keepPreviousData,
+    queryFn: () => request<{ state: DotState; headline: OdotHeadline; contracts: OdotContract[] }>(dotPath("/api/odot/summary", state)) });
+export const useOdotContract = (state: DotState, cno: string | undefined) =>
+  useQuery({ queryKey: ["odot", state, "contract", cno], enabled: !!cno, placeholderData: keepPreviousData,
+    queryFn: () => request<OdotContractDetail>(dotPath(`/api/odot/contracts/${encodeURIComponent(cno!)}`, state)) });
+export const useOdotItems = (state: DotState) =>
+  useQuery({ queryKey: ["odot", state, "items"], queryFn: () => request<OdotItem[]>(dotPath("/api/odot/items", state)) });
+export const useBenchmark = (state: DotState, item: OdotItem | undefined) =>
+  useQuery({ queryKey: ["odot", state, "bench", item?.item_no, item?.item], enabled: !!item, placeholderData: keepPreviousData,
+    queryFn: () => request<Benchmark>(dotPath("/api/odot/benchmark", state, { item_no: item!.item_no, item: item!.item })) });
 export const usePrices = (sinceYear: number) =>
   useQuery({ queryKey: ["prices", sinceYear], placeholderData: keepPreviousData,
     queryFn: () => request<Prices>(`/api/prices?since_year=${sinceYear}`) });

@@ -2,8 +2,8 @@
 
     python -m sciq.seed
 
-Loads the sample project, plus the ODOT bids and the PPI series when those
-files are present. Existing rows in those tables are replaced.
+Loads the sample project, plus the DOT bids (New York and Oregon) and the PPI
+series when those files are present. Existing rows in those tables are replaced.
 """
 from __future__ import annotations
 
@@ -25,8 +25,11 @@ def seed(engine=None, include_public_data: bool = True) -> dict[str, int]:
     engine = engine or db.get_engine()
     db.create_schema(engine)
     db.replace_project(engine, load_sample_project())
-    if include_public_data and rb.ODOT_CSV.exists():
-        db.replace_odot(engine, pd.read_csv(rb.ODOT_CSV, dtype={"contract_no": str, "item_no": str}))
+    if include_public_data:
+        for state, path in rb.DOT_CSVS.items():
+            if path.exists():
+                db.replace_odot(engine, pd.read_csv(path, dtype={"contract_no": str, "item_no": str}),
+                                state)
     if include_public_data and pt.PPI_CSV.exists():
         db.replace_ppi(engine, pt.load())
     return db.counts(engine)

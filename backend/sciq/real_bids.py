@@ -1,9 +1,14 @@
-"""Analysis of real 2025 Oregon DOT bid results.
+"""Analysis of real state DOT bid results.
 
-Source: ODOT "2025 BID DATA" workbook (Bid Item Prices page), converted to
-data/odot_2025_bid_items.csv by clean_odot.py. Each row is one bidder's price
-for one bid item on one contract. Bidder names are not published in this file,
-so bidders are identified by ODOT's vendor ranking ("Rank 1", "Rank 2", ...).
+Sources:
+- Oregon DOT "2025 BID DATA" workbook (Bid Item Prices page), converted to
+  data/odot_2025_bid_items.csv by clean_odot.py. Bidder names are not
+  published, so bidders are identified by ODOT's vendor ranking ("Rank 1", ...).
+- New York State DOT bid tabulation PDFs (July-Oct 2026 lettings), converted to
+  data/nysdot_2026_bid_items.csv by clean_nysdot.py. These name every bidder,
+  so the `bidder_name` column is used as the bidder label.
+
+Each row is one bidder's price for one bid item on one contract.
 """
 from __future__ import annotations
 
@@ -11,7 +16,10 @@ from pathlib import Path
 
 import pandas as pd
 
-ODOT_CSV = Path(__file__).resolve().parents[2] / "data" / "odot_2025_bid_items.csv"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+ODOT_CSV = DATA_DIR / "odot_2025_bid_items.csv"
+NYSDOT_CSV = DATA_DIR / "nysdot_2026_bid_items.csv"
+DOT_CSVS = {"OR": ODOT_CSV, "NY": NYSDOT_CSV}
 COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item_no",
            "item_description", "units", "quantity", "unit_price", "extended_amount",
            "vendor_ranking"]
@@ -36,7 +44,14 @@ def prepare(df: pd.DataFrame, include_unranked: bool = False) -> pd.DataFrame:
         df = df[df["vendor_ranking"].notna()].copy()
     df["bidder"] = df["vendor_ranking"].map(
         lambda r: "Unranked" if pd.isna(r) else f"Rank {int(r)}")
-    df["item"] = df["item_description"].str.title() + " (" + df["units"] + ")"
+    if "bidder_name" in df.columns:
+        df["bidder"] = df["bidder_name"].where(df["bidder_name"].notna(), df["bidder"])
+    # NYSDOT's spread report prints no descriptions and only some units, so
+    # fall back to the item number and leave out a missing unit.
+    desc = df["item_description"].astype(object).where(df["item_description"].notna())
+    desc = desc.fillna("Item " + df["item_no"].astype(str)).str.title()
+    units = df["units"].astype(object).where(df["units"].notna())
+    df["item"] = desc + (" (" + units + ")").fillna("")
     # The same item can appear on several lines of one contract (different
     # sections of the job). Number those lines so they stay separate rows;
     # sorting by quantity lines them up across bidders.

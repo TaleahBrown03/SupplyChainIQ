@@ -16,7 +16,7 @@ const FILES = [
 
 const TABLE_LABELS: Record<string, string> = {
   materials: "Materials", bids: "Bids", purchase_orders: "Purchase orders",
-  odot_bid_items: "ODOT bid lines", ppi_observations: "PPI observations",
+  odot_bid_items: "DOT bid lines", ppi_observations: "PPI observations",
 };
 
 export function ProjectDataPage() {
@@ -80,7 +80,7 @@ export function ProjectDataPage() {
                 </div>
               ))}
             </dl>
-            <p className="mt-3 text-xs text-muted-foreground">ODOT and PPI data are loaded with <code>python -m sciq.seed</code>.</p>
+            <p className="mt-3 text-xs text-muted-foreground">DOT bid and PPI data are loaded with <code>python -m sciq.seed</code>.</p>
           </CardContent>
         </Card>
       </div>

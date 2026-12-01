@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
-import { AlertTriangle, FileSpreadsheet, Gavel, Landmark, Percent } from "lucide-react";
+import { AlertTriangle, FileSpreadsheet, Gavel, Landmark, Percent, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { DataTable } from "@/components/DataTable";
 import { KpiCard } from "@/components/KpiCard";
@@ -13,36 +13,70 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  useBenchmark, useOdotContract, useOdotItems, useOdotSummary, type Benchmark, type OdotContract, type OdotLine,
+  useBenchmark, useOdotContract, useOdotItems, useOdotSummary, type Benchmark, type DotState, type OdotContract, type OdotLine,
 } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { date, money, moneyDelta, moneyShort, pct, qty } from "@/lib/format";
 
+const STATES: Record<DotState, { label: string; agency: string; describe: (first: string, last: string) => string }> = {
+  NY: {
+    label: "New York", agency: "NYSDOT",
+    describe: (first, last) => `Every bid item from every bidder on New York State DOT highway and bridge lettings (${first} to ${last}), from NYSDOT's published bid tabulations. NYSDOT names its bidders; the spread report gives item numbers but not descriptions.`,
+  },
+  OR: {
+    label: "Oregon", agency: "ODOT",
+    describe: (first, last) => `Every bid item from every ranked bidder on Oregon DOT's 2025 highway and bridge lettings (${first} to ${last}). Bidder names aren't published, so bidders are shown by ODOT's ranking.`,
+  },
+};
+
+function StateToggle({ value, onChange }: { value: DotState; onChange: (s: DotState) => void }) {
+  return (
+    <div role="radiogroup" aria-label="State" className="inline-flex rounded-md border bg-card p-0.5 shadow-sm">
+      {(Object.keys(STATES) as DotState[]).map((s) => (
+        <button key={s} type="button" role="radio" aria-checked={value === s} title={STATES[s].label}
+          onClick={() => onChange(s)}
+          className={cn("h-8 rounded px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            value === s ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-accent hover:text-accent-foreground")}>
+          {s}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function OdotBidsPage() {
-  const { data, error, isLoading } = useOdotSummary();
+  const [state, setState] = useState<DotState>("NY");
+  const { data, error, isLoading } = useOdotSummary(state);
+  const toggle = <StateToggle value={state} onChange={setState} />;
   if (isLoading) return <Loading />;
-  if (error || !data) return <ErrorCard error={error} />;
+  if (error || !data) return <><PageHeader title="DOT bid results" actions={toggle} /><ErrorCard error={error} /></>;
   const h = data.headline;
+  // While the other state loads, the previous state's data stays on screen.
+  const shown = data.state;
 
   return (
     <>
       <PageHeader
-        title="Oregon DOT bid results, 2025"
-        description={`Every bid item from every ranked bidder on ODOT's 2025 highway and bridge lettings (${date(h.first_bid, { year: false })} to ${date(h.last_bid)}). Bidder names aren't published, so bidders are shown by ODOT's ranking.`}
+        title={`DOT bid results: ${STATES[shown].label}`}
+        description={STATES[shown].describe(date(h.first_bid, { year: false }), date(h.last_bid))}
+        actions={toggle}
       />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard label="Contracts" value={h.contracts} icon={Landmark} />
         <KpiCard label="Bid lines" value={h.bid_lines.toLocaleString()} icon={FileSpreadsheet} />
         <KpiCard label="Total of low bids" value={moneyShort(h.low_bid_value)} icon={Gavel} />
         <KpiCard label="Median gap, low to 2nd bid" value={pct(h.median_gap_to_second)} icon={Percent} sub={`Median ${h.median_bidders} bidders per contract`} />
-        <KpiCard label="Rank 1 isn't lowest total" value={`${h.rank1_mismatch} of ${h.contracts}`} icon={AlertTriangle} tone="warning" sub="ODOT's rank vs listed item totals" />
+        {shown === "OR"
+          ? <KpiCard label="Rank 1 isn't lowest total" value={`${h.rank1_mismatch} of ${h.contracts}`} icon={AlertTriangle} tone="warning" sub="ODOT's rank vs listed item totals" />
+          : <KpiCard label="Contractors" value={h.contractors ?? "–"} icon={Users} sub="Named bidders across all contracts" />}
       </div>
       <Tabs defaultValue="contracts">
         <TabsList>
           <TabsTrigger value="contracts">Contract leveling</TabsTrigger>
           <TabsTrigger value="benchmark">Unit price benchmark</TabsTrigger>
         </TabsList>
-        <TabsContent value="contracts"><Contracts contracts={data.contracts} /></TabsContent>
-        <TabsContent value="benchmark"><BenchmarkView /></TabsContent>
+        <TabsContent value="contracts"><Contracts key={shown} state={shown} contracts={data.contracts} /></TabsContent>
+        <TabsContent value="benchmark"><BenchmarkView key={shown} state={shown} /></TabsContent>
       </Tabs>
     </>
   );
@@ -50,7 +84,7 @@ export function OdotBidsPage() {
 
 // ---------------------------------------------------------------- contracts
 
-function Contracts({ contracts }: { contracts: OdotContract[] }) {
+function Contracts({ state, contracts }: { state: DotState; contracts: OdotContract[] }) {
   const busiest = useMemo(() => [...contracts].sort((a, b) => b.bidders - a.bidders)[0]?.contract_no, [contracts]);
   const [selected, setSelected] = useState<string | undefined>(busiest);
 
@@ -64,9 +98,10 @@ function Contracts({ contracts }: { contracts: OdotContract[] }) {
     { accessorKey: "gap_to_second_pct", header: "Gap to 2nd", meta: { align: "right" }, cell: ({ getValue }) => {
       const v = getValue<number | null>(); return <span className={v !== null && v < 0.02 ? "font-medium text-amber-700" : ""}>{pct(v)}</span>; } },
     { accessorKey: "high_over_low_pct", header: "High vs low", meta: { align: "right" }, cell: ({ getValue }) => pct(getValue<number>()) },
-    { accessorKey: "rank1_is_lowest_listed", header: "Rank check", cell: ({ getValue }) =>
-      getValue<boolean>() ? <span className="text-xs text-muted-foreground">Matches</span> : <Badge variant="warning">Rank 1 not lowest</Badge> },
-  ], []);
+    // NYSDOT ranks by total, so the rank check only means something for Oregon.
+    ...(state === "OR" ? [{ accessorKey: "rank1_is_lowest_listed", header: "Rank check", cell: ({ getValue }) =>
+      getValue<boolean>() ? <span className="text-xs text-muted-foreground">Matches</span> : <Badge variant="warning">Rank 1 not lowest</Badge> } as ColumnDef<OdotContract>] : []),
+  ], [state]);
 
   return (
     <div className="space-y-6">
@@ -81,18 +116,20 @@ function Contracts({ contracts }: { contracts: OdotContract[] }) {
             initialSorting={[{ id: "bid_date", desc: false }]} />
         </CardContent>
       </Card>
-      {selected && <ContractDetail contractNo={selected} />}
+      {selected && <ContractDetail state={state} contractNo={selected} />}
     </div>
   );
 }
 
-function ContractDetail({ contractNo }: { contractNo: string }) {
-  const { data, error, isLoading } = useOdotContract(contractNo);
+function ContractDetail({ state, contractNo }: { state: DotState; contractNo: string }) {
+  const { data, error, isLoading } = useOdotContract(state, contractNo);
   if (isLoading || !data) return error ? <ErrorCard error={error} /> : <Skeleton className="h-96" />;
   const c = data.contract;
   const low = data.totals[0];
   const second = data.totals[1];
-  const chart = data.totals.map((t) => ({ label: `${String(t.position).padStart(2, "0")} · ${t.bidder}`, total: t.total, position: t.position }));
+  const named = state === "NY";
+  const short = (name: string) => (name.length > 30 ? `${name.slice(0, 29)}…` : name);
+  const chart = data.totals.map((t) => ({ label: `${String(t.position).padStart(2, "0")} · ${named ? short(t.bidder) : t.bidder}`, total: t.total, position: t.position }));
 
   return (
     <div className="space-y-6">
@@ -108,14 +145,14 @@ function ContractDetail({ contractNo }: { contractNo: string }) {
               <BarChart data={chart} layout="vertical" margin={{ left: 8, right: 24 }}>
                 <CartesianGrid horizontal={false} stroke={CHART.grid} />
                 <XAxis type="number" {...axisProps} tickFormatter={(v) => moneyShort(v)} />
-                <YAxis type="category" dataKey="label" width={104} {...axisProps} />
+                <YAxis type="category" dataKey="label" width={named ? 210 : 104} {...axisProps} />
                 <Tooltip cursor={{ fill: "#f1f4f9" }} content={<ChartTooltip format={(v) => money(v)} />} />
                 <Bar dataKey="total" name="Total" barSize={20} radius={[0, 3, 3, 0]}>
                   {chart.map((d) => <Cell key={d.label} fill={d.position === 1 ? CHART.navy : CHART.sky} />)}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-            <p className="mt-1 text-xs text-muted-foreground">Position by total comes first; ODOT's own rank follows the dot.</p>
+            <p className="mt-1 text-xs text-muted-foreground">{named ? "Position by total, then the contractor's name as NYSDOT published it." : "Position by total comes first; ODOT's own rank follows the dot."}</p>
           </div>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3">
@@ -124,7 +161,7 @@ function ContractDetail({ contractNo }: { contractNo: string }) {
               <Mini label="High vs low" value={pct(c.high_over_low_pct)} />
               <Mini label="Outlier items" value={String(data.flagged)} sub="Bid ≥3× or ≤⅓ of median" tone={data.flagged ? "warning" : undefined} />
             </div>
-            {!c.rank1_is_lowest_listed && (
+            {!named && !c.rank1_is_lowest_listed && (
               <div className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 ODOT's Rank 1 bidder isn't the lowest total of the items in this file. Possible reasons: a rejected or corrected bid, or items not included.
@@ -171,7 +208,7 @@ function Mini({ label, value, sub, tone }: { label: string; value: string; sub?:
 
 function DriversTable({ lines }: { lines: OdotLine[] }) {
   const columns = useMemo<ColumnDef<OdotLine>[]>(() => [
-    { accessorKey: "item", header: "Item", cell: ({ row }) => <div><div className="font-medium text-navy-900">{row.original.item}</div><div className="text-xs text-muted-foreground">{row.original.item_no}</div></div> },
+    { accessorKey: "item", header: "Item", cell: ({ row }) => <div><div className="font-medium text-navy-900">{row.original.item}</div>{!row.original.item.startsWith("Item ") && <div className="text-xs text-muted-foreground">{row.original.item_no}</div>}</div> },
     { accessorKey: "quantity", header: "Quantity", meta: { align: "right" }, cell: ({ getValue }) => qty(getValue<number>()) },
     { accessorKey: "low_vs_second", header: "Low vs 2nd", meta: { align: "right" }, cell: ({ getValue }) => {
       const v = getValue<number>(); return <span className={v < 0 ? "font-medium text-emerald-700" : "font-medium text-red-700"}>{moneyDelta(v)}</span>; } },
@@ -183,7 +220,7 @@ function DriversTable({ lines }: { lines: OdotLine[] }) {
 function LevelingSheet({ lines, bidders }: { lines: OdotLine[]; bidders: string[] }) {
   const columns = useMemo<ColumnDef<OdotLine>[]>(() => [
     { accessorKey: "item", header: "Item", cell: ({ row }) => (
-      <div className="min-w-[220px]"><div className="text-navy-900">{row.original.item}</div><div className="text-xs text-muted-foreground">{row.original.item_no}</div></div>) },
+      <div className="min-w-[220px]"><div className="text-navy-900">{row.original.item}</div>{!row.original.item.startsWith("Item ") && <div className="text-xs text-muted-foreground">{row.original.item_no}</div>}</div>) },
     { accessorKey: "quantity", header: "Qty", meta: { align: "right" }, cell: ({ getValue }) => qty(getValue<number>()) },
     ...bidders.map<ColumnDef<OdotLine>>((b, i) => ({
       id: b, header: i === 0 ? `${b} (low)` : b, meta: { align: "right" },
@@ -208,8 +245,8 @@ function LevelingSheet({ lines, bidders }: { lines: OdotLine[]; bidders: string[
 
 // ---------------------------------------------------------------- benchmark
 
-function BenchmarkView() {
-  const items = useOdotItems();
+function BenchmarkView({ state }: { state: DotState }) {
+  const items = useOdotItems(state);
   const [key, setKey] = useState<string>();
   const list = items.data ?? [];
   useEffect(() => {
@@ -219,7 +256,7 @@ function BenchmarkView() {
     }
   }, [key, list]);
   const item = list.find((i) => `${i.item_no}|${i.item}` === key);
-  const bench = useBenchmark(item);
+  const bench = useBenchmark(state, item);
 
   if (items.isLoading) return <Skeleton className="h-96" />;
   if (items.error) return <ErrorCard error={items.error} />;
@@ -235,7 +272,7 @@ function BenchmarkView() {
               <SelectContent className="max-h-80">
                 {list.map((i) => (
                   <SelectItem key={`${i.item_no}|${i.item}`} value={`${i.item_no}|${i.item}`}>
-                    {i.item_no} · {i.item} <span className="text-muted-foreground">({i.contracts} contracts)</span>
+                    {i.item.startsWith(`Item ${i.item_no}`) ? i.item : `${i.item_no} · ${i.item}`} <span className="text-muted-foreground">({i.contracts} contracts)</span>
                   </SelectItem>
                 ))}
               </SelectContent>

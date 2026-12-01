@@ -265,6 +265,16 @@ def test_leveling_sheet_explains_gap(tmp_path):
     assert sheet.loc["B", "low_vs_second"] == 100
 
 
+def test_bidder_name_used_as_label_when_present():
+    df = odot_rows([("C1", "A", 1, 100, 1), ("C1", "A", 1, 120, 2)])
+    df["bidder_name"] = ["ACME INC", "BETA LLC"]
+    df["item_description"], df["units"] = None, None
+    out = rb.prepare(df)
+    assert list(out["bidder"]) == ["ACME INC", "BETA LLC"]
+    assert list(out["item"]) == ["Item A", "Item A"]
+    assert rb.bidder_totals(out).iloc[0]["bidder"] == "ACME INC"
+
+
 def test_real_odot_file_loads():
     if not rb.ODOT_CSV.exists():
         pytest.skip("ODOT data not present")
