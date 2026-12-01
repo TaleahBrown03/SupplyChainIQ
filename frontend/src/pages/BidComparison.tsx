@@ -8,8 +8,9 @@ import { axisProps, CHART, ChartTooltip } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip as HoverTip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useComparison, usePackages, type Comparison, type ComparisonBid, type PriceCheck } from "@/lib/api";
-import { date, money, moneyDelta, moneyShort, qty } from "@/lib/format";
+import { date, money, moneyDelta, moneyShort, qty, signedPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { actionVariant } from "@/lib/status";
 
@@ -125,7 +126,7 @@ function ComparisonView({ c }: { c: Comparison }) {
         </div>
       </Card>
 
-      {c.price_check && <PriceCheckPanel pc={c.price_check} bids={c.bids} unit={m.unit} />}
+      {c.price_check && <PriceCheckPanel pc={c.price_check} c={c} />}
 
       {c.bids.length === 0 ? (
         <Card className="flex flex-col items-center gap-2 p-10 text-center">
@@ -175,13 +176,48 @@ function ComparisonView({ c }: { c: Comparison }) {
   );
 }
 
+/**
+ * Put quotes that would overlap on separate rows: within ~2% of each other in price, or
+ * closer than `minGap` (percent of the bar's width) once placed on the scale.
+ */
+function stackRows(quotes: { id: string; price: number; at: number }[], tolerance = 0.02, minGap = 2.5): Map<string, number> {
+  const rows: { price: number; at: number }[][] = [];
+  const out = new Map<string, number>();
+  for (const q of [...quotes].sort((a, b) => a.price - b.price)) {
+    const clear = (row: { price: number; at: number }[]) =>
+      row.every((p) => Math.abs(q.price / p.price - 1) > tolerance && Math.abs(q.at - p.at) >= minGap);
+    let r = rows.findIndex(clear);
+    if (r === -1) { rows.push([]); r = rows.length - 1; }
+    rows[r].push(q);
+    out.set(q.id, r);
+  }
+  return out;
+}
+
 /** NYSDOT bid prices for the same pay item, with each supplier quote placed on that range. */
-function PriceCheckPanel({ pc, bids, unit }: { pc: PriceCheck; bids: ComparisonBid[]; unit: string }) {
+function PriceCheckPanel({ pc, c }: { pc: PriceCheck; c: Comparison }) {
+  const unit = c.material.unit;
+  const ordered = ORDERED.has(c.material.status);
+  const bids = c.bids;
   const lo = Math.min(pc.low, ...bids.map((b) => b.unit_price));
   const hi = Math.max(pc.high, ...bids.map((b) => b.unit_price));
   // Log scale: NY prices for one item can span 10x or more.
   const pos = (v: number) => (hi > lo && v > 0 ? ((Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) * 100 : 50);
-  const vsMedian = (v: number) => v / pc.median - 1;
+  const rowOf = stackRows(bids.map((b) => ({ id: b.bid_id, price: b.unit_price, at: pos(b.unit_price) })));
+  // Cents for small unit prices, so $3.79 and $4.00 read alike.
+  const price = (v: number | null) => (v === null ? "–" : `${money(v, { cents: v < 100 })}/${unit}`);
+  const nRows = Math.max(1, ...[...rowOf.values()].map((r) => r + 1));
+  const ROW = 18, TOP = 26;                              // px: row height, space for the median label
+  const kind = (b: ComparisonBid) =>
+    b.bid_id === c.recommended_bid_id && !ordered ? "recommended" : ordered || b.qualified ? "quote" : "unqualified";
+  const DOT = {
+    recommended: "bg-navy-900 ring-2 ring-sky-400 ring-offset-2",
+    quote: "bg-sky-500 border-2 border-white shadow",
+    unqualified: "border-2 border-slate-400 bg-white",
+  } as const;
+  const why = (b: ComparisonBid) =>
+    kind(b) === "recommended" ? "Recommended" : kind(b) === "unqualified" ? (b.bid_valid ? "Misses schedule" : "Expired") : "Quote";
+
   return (
     <Card>
       <CardHeader>
@@ -193,27 +229,45 @@ function PriceCheckPanel({ pc, bids, unit }: { pc: PriceCheck; bids: ComparisonB
       </CardHeader>
       <CardContent className="space-y-5">
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
-          <Fact label="NY low" value={`${money(pc.low)}/${unit}`} />
-          <Fact label="NY median" value={`${money(pc.median)}/${unit}`} />
-          <Fact label="NY high" value={`${money(pc.high)}/${unit}`} />
-          <Fact label="Median winning bid" value={pc.median_winning === null ? "–" : `${money(pc.median_winning)}/${unit}`} hint="Median unit price of the low bidder on each contract" />
+          <Fact label="NY low" value={price(pc.low)} />
+          <Fact label="NY median" value={price(pc.median)} />
+          <Fact label="NY high" value={price(pc.high)} />
+          <Fact label="Median winning bid" value={price(pc.median_winning)} hint="Median unit price of the low bidder on each contract" />
         </dl>
-        <div aria-hidden className="relative mx-2 h-10">
-          <div className="absolute top-4 h-1.5 rounded-full bg-slate-200" style={{ left: `${pos(pc.low)}%`, width: `${pos(pc.high) - pos(pc.low)}%` }} />
-          <div className="absolute top-2.5 h-4 w-0.5 bg-navy-900" style={{ left: `${pos(pc.median)}%` }} title={`NY median ${money(pc.median)}`} />
+
+        <div className="relative mx-3" style={{ height: TOP + nRows * ROW + 8 }}>
+          {/* NY range */}
+          <div className="absolute h-1.5 rounded-full bg-slate-200" style={{ top: TOP + ROW / 2 - 3, left: `${pos(pc.low)}%`, width: `${pos(pc.high) - pos(pc.low)}%` }} />
+          {/* Quotes, stacked when close */}
           {bids.map((b) => (
-            <div key={b.bid_id} className="absolute top-3 h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-sky-500 shadow"
-              style={{ left: `${pos(b.unit_price)}%` }} title={`${b.supplier}: ${money(b.unit_price)}/${unit}`} />
+            <HoverTip key={b.bid_id}>
+              <TooltipTrigger asChild>
+                <button type="button" aria-label={`${b.supplier}: ${price(b.unit_price)}`}
+                  className={cn("absolute z-10 h-3.5 w-3.5 -translate-x-1/2 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", DOT[kind(b)])}
+                  style={{ left: `${pos(b.unit_price)}%`, top: TOP + (rowOf.get(b.bid_id) ?? 0) * ROW + ROW / 2 - 7 }} />
+              </TooltipTrigger>
+              <TooltipContent>
+                <div className="font-medium">{b.supplier}</div>
+                <div>{price(b.unit_price)} · {signedPct(b.unit_price / pc.median - 1)} vs NY median · {why(b)}</div>
+              </TooltipContent>
+            </HoverTip>
           ))}
+          {/* Median: drawn last so it sits above the dots */}
+          <div className="pointer-events-none absolute z-20 -translate-x-1/2" style={{ left: `${pos(pc.median)}%`, top: 0 }}>
+            <div className="whitespace-nowrap text-center text-[10px] font-semibold uppercase tracking-wide text-navy-900">NY median</div>
+            <div className="mx-auto w-[3px] rounded-full bg-navy-950" style={{ height: nRows * ROW + 12 }} />
+          </div>
         </div>
+
         <ul className="space-y-1 text-sm">
           {bids.map((b) => {
-            const d = vsMedian(b.unit_price);
+            const d = b.unit_price / pc.median - 1;
             return (
               <li key={b.bid_id} className="flex flex-wrap justify-between gap-2">
-                <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-sky-500" />{b.supplier}</span>
-                <span className="tabular">{money(b.unit_price)}/{unit} <span className={cn("ml-2 text-xs", Math.abs(d) < 0.1 ? "text-muted-foreground" : d > 0 ? "text-red-700" : "text-emerald-700")}>
-                  {d >= 0 ? "+" : ""}{(d * 100).toFixed(0)}% vs NY median</span></span>
+                <span className="flex items-center gap-2"><span className={cn("h-2.5 w-2.5 rounded-full", DOT[kind(b)], "ring-offset-1")} />{b.supplier}
+                  {kind(b) !== "quote" && <span className="text-xs text-muted-foreground">({why(b).toLowerCase()})</span>}</span>
+                <span className="tabular">{price(b.unit_price)} <span className={cn("ml-2 text-xs", Math.abs(d) < 0.1 ? "text-muted-foreground" : d > 0 ? "text-red-700" : "text-emerald-700")}>
+                  {signedPct(d)} vs NY median</span></span>
               </li>
             );
           })}
@@ -221,7 +275,9 @@ function PriceCheckPanel({ pc, bids, unit }: { pc: PriceCheck; bids: ComparisonB
         {pc.contracts < 3 && (
           <p className="text-xs text-amber-800">Only {pc.contracts} NY contract{pc.contracts === 1 ? "" : "s"} used this item, so the range is thin.</p>
         )}
-        <p className="text-xs text-muted-foreground">Grey bar: NY low to high (log scale). Dark line: NY median. Blue dots: supplier quotes.</p>
+        <p className="text-xs text-muted-foreground">
+          Grey bar: NY low to high (log scale). Dark line: NY median. Dots: supplier quotes; ringed is recommended, hollow grey is expired or too slow. Hover a dot for details.
+        </p>
       </CardContent>
     </Card>
   );

@@ -59,12 +59,12 @@ export function OverviewPage() {
         </div>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <KpiCard label="Materials tracked" value={k.materials} icon={Boxes} sub={`${k.needs_bids} still need bids`} />
         <KpiCard label="Past order-by date" value={k.past_order_by} icon={AlertOctagon} tone={k.past_order_by ? "critical" : "ok"} sub="Order now or resequence" />
         <KpiCard label="Order within warning window" value={k.order_soon} icon={CalendarClock} tone={k.order_soon ? "warning" : "ok"} sub={`Next ${settings.warning_days} days`} />
         <KpiCard label="POs past promised date" value={k.po_past_promise} icon={ClipboardX} tone={k.po_past_promise ? "critical" : "ok"} sub="Open and not received" />
-        <KpiCard label="Projected cost" value={moneyShort(k.projected)} icon={Wallet} tone={over > 0 ? "critical" : "ok"}
+        <KpiCard label="Projected cost" value={moneyShort(k.projected)} icon={Wallet} tone={over > 0 ? "critical" : "ok"} className="sm:col-span-2 lg:col-span-2 xl:col-span-1"
           sub={<span><span className={over > 0 ? "text-red-700" : "text-emerald-700"}>{moneyDelta(over)}</span> vs {moneyShort(k.budget)} budget</span>} />
       </div>
 
