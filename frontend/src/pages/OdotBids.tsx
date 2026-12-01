@@ -13,7 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  useBenchmark, useOdotContract, useOdotItems, useOdotSummary, type Benchmark, type DotState, type OdotContract, type OdotLine,
+  useBenchmark, useContractors, useOdotContract, useOdotItems, useOdotSummary,
+  type Benchmark, type Contractor, type DotState, type OdotContract, type OdotLine,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { date, money, moneyDelta, moneyShort, pct, qty } from "@/lib/format";
@@ -70,13 +71,15 @@ export function OdotBidsPage() {
           ? <KpiCard label="Rank 1 isn't lowest total" value={`${h.rank1_mismatch} of ${h.contracts}`} icon={AlertTriangle} tone="warning" sub="ODOT's rank vs listed item totals" />
           : <KpiCard label="Contractors" value={h.contractors ?? "–"} icon={Users} sub="Named bidders across all contracts" />}
       </div>
-      <Tabs defaultValue="contracts">
+      <Tabs key={shown} defaultValue="contracts">
         <TabsList>
           <TabsTrigger value="contracts">Contract leveling</TabsTrigger>
           <TabsTrigger value="benchmark">Unit price benchmark</TabsTrigger>
+          {shown === "NY" && <TabsTrigger value="contractors">Contractors</TabsTrigger>}
         </TabsList>
         <TabsContent value="contracts"><Contracts key={shown} state={shown} contracts={data.contracts} /></TabsContent>
         <TabsContent value="benchmark"><BenchmarkView key={shown} state={shown} /></TabsContent>
+        {shown === "NY" && <TabsContent value="contractors"><Contractors state={shown} /></TabsContent>}
       </Tabs>
     </>
   );
@@ -240,6 +243,37 @@ function LevelingSheet({ lines, bidders }: { lines: OdotLine[]; bidders: string[
       getRowId={(r) => `${r.item_no}|${r.item}|${r.quantity}|${r.low_bidder_amount}`}
       rowClassName={(r) => (r.outlier_bid ? "bg-amber-50/60" : undefined)}
       toolbar={<span className="text-xs text-muted-foreground">Sorted by the low bidder's amount, largest first.</span>} />
+  );
+}
+
+// ---------------------------------------------------------------- contractors
+
+function Contractors({ state }: { state: DotState }) {
+  const { data, error, isLoading } = useContractors(state);
+  const columns = useMemo<ColumnDef<Contractor>[]>(() => [
+    { accessorKey: "contractor", header: "Contractor", cell: ({ getValue }) => <span className="font-medium text-navy-900">{getValue<string>()}</span> },
+    { accessorKey: "contracts_bid", header: "Contracts bid", meta: { align: "right" } },
+    { accessorKey: "contracts_won", header: "Won", meta: { align: "right" } },
+    { accessorKey: "win_rate", header: "Win rate", meta: { align: "right" }, cell: ({ getValue }) => pct(getValue<number>(), { digits: 0 }) },
+    { accessorKey: "won_value", header: "Low bids won", meta: { align: "right" }, cell: ({ getValue }) => money(getValue<number>()) },
+    { accessorKey: "median_over_low_when_lost", header: "Median above low, when lost", meta: { align: "right" },
+      cell: ({ getValue }) => pct(getValue<number | null>()) },
+  ], []);
+  if (isLoading) return <Skeleton className="h-96" />;
+  if (error || !data) return <ErrorCard error={error} />;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Contractors</CardTitle>
+        <CardDescription>
+          Every named bidder: how many contracts they bid and won, the total of the low bids they won, and how far above the low bid they usually were when they lost. A dash means they never lost. Small counts: one letting season.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <DataTable columns={columns} data={data} searchPlaceholder="Search contractors…" pageSize={15}
+          getRowId={(r) => r.contractor} />
+      </CardContent>
+    </Card>
   );
 }
 

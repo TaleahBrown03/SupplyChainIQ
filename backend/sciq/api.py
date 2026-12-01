@@ -109,7 +109,8 @@ class Store:
         # Only states that publish bidder names can count contractors.
         headline["contractors"] = int(df["bidder_name"].nunique()) if "bidder_name" in df else None
         return {"df": df, "summary": summary, "headline": headline,
-                "items": rb.common_items(df, min_contracts=8)}
+                "items": rb.common_items(df, min_contracts=8),
+                "contractors": rb.contractor_stats(df) if "bidder_name" in df else None}
 
     @lru_cache(maxsize=1)
     def ppi(self):
@@ -324,6 +325,15 @@ def odot_contract(contract_no: str, state: State = STATE_QUERY, st: Store = Depe
     info = o["summary"][o["summary"]["contract_no"] == contract_no].iloc[0].to_dict()
     return jsonable({"contract": info, "bidders": order, "totals": totals, "lines": lines,
                      "drivers": drivers, "flagged": sum(x["outlier_bid"] for x in lines)})
+
+
+@app.get("/api/odot/contractors")
+def odot_contractors(state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    """Bids, wins, and losing margins per contractor (states that publish names only)."""
+    o = odot_or_404(st, state)
+    if o["contractors"] is None:
+        raise HTTPException(404, f"{state} DOT data doesn't name bidders, so there are no contractor stats.")
+    return jsonable(o["contractors"])
 
 
 @app.get("/api/odot/items")

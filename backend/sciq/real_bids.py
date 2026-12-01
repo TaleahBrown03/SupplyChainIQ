@@ -170,6 +170,34 @@ def common_items(df: pd.DataFrame, min_contracts: int = 15) -> pd.DataFrame:
     return g[g["contracts"] >= min_contracts].sort_values("contracts", ascending=False)
 
 
+def contractor_stats(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per named contractor: how often they bid and won, and by how much they lost.
+
+    A contractor wins a contract when theirs is the lowest total. `won_value`
+    is the sum of their winning (low) bids. `median_over_low_when_lost` is the
+    median of how far above the low bid they were on the contracts they lost
+    (NaN if they never lost). Needs bidder names, so it works for New York
+    but not Oregon.
+    """
+    if "bidder_name" not in df.columns or df["bidder_name"].isna().all():
+        raise ValueError("Contractor stats need bidder names, which this data doesn't have")
+    t = bidder_totals(df[df["bidder_name"].notna()])
+    t["won"] = t["position"] == 1
+    lost_over = t["over_low_pct"].where(~t["won"])
+    out = (t.assign(won_value=t["total"].where(t["won"], 0.0), lost_over=lost_over)
+           .groupby("bidder")
+           .agg(contracts_bid=("contract_no", "nunique"), contracts_won=("won", "sum"),
+                won_value=("won_value", "sum"), median_over_low_when_lost=("lost_over", "median"))
+           .reset_index().rename(columns={"bidder": "contractor"}))
+    out["contracts_won"] = out["contracts_won"].astype(int)
+    out["win_rate"] = out["contracts_won"] / out["contracts_bid"]
+    cols = ["contractor", "contracts_bid", "contracts_won", "win_rate", "won_value",
+            "median_over_low_when_lost"]
+    return (out[cols].sort_values(["contracts_won", "won_value", "contracts_bid", "contractor"],
+                                  ascending=[False, False, False, True])
+            .reset_index(drop=True))
+
+
 def headline(df: pd.DataFrame, summary: pd.DataFrame) -> dict:
     return {
         "contracts": int(summary.shape[0]),

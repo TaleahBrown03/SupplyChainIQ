@@ -136,6 +136,18 @@ def test_dot_endpoints_default_to_new_york(client):
     assert client.get("/api/odot/summary", params={"state": "TX"}).status_code == 422
 
 
+def test_contractors_endpoint(client):
+    if not rb.NYSDOT_CSV.exists():
+        pytest.skip("NYSDOT data not present")
+    rows = client.get("/api/odot/contractors", params={"state": "NY"}).json()
+    assert sum(r["contracts_won"] for r in rows) == 38       # one winner per contract
+    s = client.get("/api/odot/summary").json()
+    assert sum(r["won_value"] for r in rows) == pytest.approx(s["headline"]["low_bid_value"])
+    assert len(rows) == s["headline"]["contractors"]
+    assert all(0 <= r["win_rate"] <= 1 for r in rows)
+    assert client.get("/api/odot/contractors", params={"state": "OR"}).status_code == 404
+
+
 def test_prices_and_escalation(client):
     if client.get("/api/meta").json()["has_ppi"] is False:
         pytest.skip("PPI data not present")

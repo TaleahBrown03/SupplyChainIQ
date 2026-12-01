@@ -106,6 +106,11 @@ export interface OdotContractDetail {
   lines: OdotLine[]; drivers: OdotLine[]; flagged: number;
 }
 
+export interface Contractor {
+  contractor: string; contracts_bid: number; contracts_won: number; win_rate: number;
+  won_value: number; median_over_low_when_lost: number | null;
+}
+
 export interface OdotItem { item_no: string; item: string; contracts: number; bids: number; median_unit_price: number }
 
 export interface Benchmark {
@@ -187,6 +192,9 @@ export const useOdotSummary = (state: DotState) =>
 export const useOdotContract = (state: DotState, cno: string | undefined) =>
   useQuery({ queryKey: ["odot", state, "contract", cno], enabled: !!cno, placeholderData: keepPreviousData,
     queryFn: () => request<OdotContractDetail>(dotPath(`/api/odot/contracts/${encodeURIComponent(cno!)}`, state)) });
+export const useContractors = (state: DotState, enabled = true) =>
+  useQuery({ queryKey: ["odot", state, "contractors"], enabled,
+    queryFn: () => request<Contractor[]>(dotPath("/api/odot/contractors", state)) });
 export const useOdotItems = (state: DotState) =>
   useQuery({ queryKey: ["odot", state, "items"], queryFn: () => request<OdotItem[]>(dotPath("/api/odot/items", state)) });
 export const useBenchmark = (state: DotState, item: OdotItem | undefined) =>

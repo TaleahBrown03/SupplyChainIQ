@@ -275,6 +275,27 @@ def test_bidder_name_used_as_label_when_present():
     assert rb.bidder_totals(out).iloc[0]["bidder"] == "ACME INC"
 
 
+def test_contractor_stats():
+    # C1: ACME 100 (won), BETA 110; C2: BETA 200 (won), ACME 260; C3: ACME alone 50 (won)
+    df = odot_rows([("C1", "A", 1, 100, 1), ("C1", "A", 1, 110, 2),
+                    ("C2", "A", 1, 200, 1), ("C2", "A", 1, 260, 2),
+                    ("C3", "A", 1, 50, 1)])
+    df["bidder_name"] = ["ACME", "BETA", "BETA", "ACME", "ACME"]
+    s = rb.contractor_stats(rb.prepare(df)).set_index("contractor")
+    assert list(s.index) == ["ACME", "BETA"]
+    assert s.loc["ACME", "contracts_bid"] == 3 and s.loc["ACME", "contracts_won"] == 2
+    assert s.loc["ACME", "win_rate"] == pytest.approx(2 / 3)
+    assert s.loc["ACME", "won_value"] == 150
+    assert s.loc["ACME", "median_over_low_when_lost"] == pytest.approx(0.3)
+    assert s.loc["BETA", "won_value"] == 200
+    assert s.loc["BETA", "median_over_low_when_lost"] == pytest.approx(0.1)
+
+
+def test_contractor_stats_need_names():
+    with pytest.raises(ValueError):
+        rb.contractor_stats(rb.prepare(odot_rows([("C1", "A", 1, 100, 1)])))
+
+
 def test_real_odot_file_loads():
     if not rb.ODOT_CSV.exists():
         pytest.skip("ODOT data not present")
