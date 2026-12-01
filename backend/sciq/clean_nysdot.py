@@ -1,8 +1,7 @@
 """Convert New York State DOT bid tabulation PDFs into a tidy CSV.
 
-Download the "Bid Tabulation / Spread Report" PDFs from the NYSDOT Bid
-Tabulations page (https://www.dot.ny.gov/doing-business/opportunities/const-tabulations),
-save them in data/nysdot/ as NYSDOT_<letting-date>_<D-number>.pdf (a .zip of
+Download the "Bid Tabulation / Spread Report" PDFs from the Bid Tabulations
+page on NYSDOT's website (https://www.dot.ny.gov), save them in data/nysdot/ as NYSDOT_<letting-date>_<D-number>.pdf (a .zip of
 them works too), then run:
 
     cd backend && python -m sciq.clean_nysdot

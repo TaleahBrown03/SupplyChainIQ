@@ -12,8 +12,9 @@ purchase orders, and compares projected cost with budget by trade package.
 ![Bid comparison: recommended supplier and why](docs/screenshots/bid-comparison.png)
 
 It uses two kinds of data:
-- **Real public data:** every ranked bid on Oregon DOT's 2025 highway and bridge contracts (59 contracts,
-  23,429 bid lines) and the U.S. Bureau of Labor Statistics Producer Price Index for construction
+- **Real public data:** every bid on New York State DOT's July–October 2026 highway and bridge lettings
+  (38 contracts, 14,206 bid lines, with contractor names), every ranked bid on Oregon DOT's 2025 contracts
+  (59 contracts, 23,429 bid lines), and the U.S. Bureau of Labor Statistics Producer Price Index for construction
   materials, steel, and ready-mix concrete.
 - **A fictional sample project** (13 materials across concrete, steel, openings, finishes, MEP, and
   elevators) for the parts that need private company data: supplier lead times, quotes, and purchase
@@ -41,7 +42,7 @@ It uses two kinds of data:
 | **Purchase orders** | Open and received POs, days past the promised date, and committed spend |
 | **Budget** | Budget vs committed POs plus forecast from recommended bids, by package |
 | **Suppliers** | Scorecard (price vs budget, lead times, recommendations won, on-time delivery), a price-vs-speed chart, and a detail panel per supplier |
-| **ODOT bid results** | Level any of Oregon DOT's 2025 contracts bidder by bidder, see which items decided who came in lowest, flag bids far above or below the median, and benchmark unit prices across the year |
+| **DOT bids** | Switch between New York (default) and Oregon. Level any contract bidder by bidder, see which items decided who came in lowest, flag bids far above or below the median, and benchmark unit prices across the year. For New York, a contractor table shows each firm's bids, wins, win rate, value won, and how far above the low bid it usually was when it lost |
 | **Price trends** | Monthly PPI for construction materials, steel, and ready-mix concrete, and the estimated cost of waiting to buy |
 | **Project data** | Import your own project from three CSV files (checked before anything is saved) or restore the sample |
 
@@ -138,6 +139,9 @@ Items with no bids yet are carried at budget.
 - **Metals** is projected about 4% over budget, driven by the structural steel PO
 
 ## What the real data shows
+- **New York State DOT, July–October 2026:** 38 contracts and $363M in low bids, with a median of 5
+  bidders. The second-lowest bid was a median 8.1% above the low bid, and on 5 contracts the gap was
+  under 2%. 87 contractors bid; 29 won at least one contract. Two more lettings had all bids rejected.
 - **Oregon DOT, 2025:** 59 contracts and $233M in low bids, with a median of 5 bidders. The second-lowest
   bid was a median 7.7% above the low bid, and on 14 contracts the gap was under 2%. The highest bid was a
   median 34% above the low bid, so the bidder you pick matters.
@@ -163,8 +167,11 @@ Project endpoints accept the planning settings as query parameters: `as_of` (dat
 | GET | `/api/suppliers` · `/api/suppliers/{name}` | Supplier scorecard and one supplier's bids and POs |
 | POST | `/api/project/import` | Replace project data with three CSV files (validated first) |
 | POST | `/api/project/reset` | Restore the sample project |
-| GET | `/api/odot/summary` · `/api/odot/contracts/{no}` | ODOT headline numbers, contracts, and one contract's leveling |
+| GET | `/api/odot/summary` · `/api/odot/contracts/{no}` | DOT headline numbers, contracts, and one contract's leveling |
+| GET | `/api/odot/contractors` | Per-contractor bids, wins, win rate, value won, and losing margin (New York only) |
 | GET | `/api/odot/items` · `/api/odot/benchmark` | Common bid items and unit price benchmarks |
+
+Every `/api/odot/*` endpoint takes `state=NY` (default) or `state=OR`. Responses over 1 KB are gzipped.
 | GET | `/api/prices` · `/api/prices/escalation` | PPI series and the cost of waiting |
 | GET | `/api/meta` | Defaults and row counts per table |
 
@@ -172,6 +179,7 @@ Project endpoints accept the planning settings as query parameters: `as_of` (dat
 ### Sources
 | Data | Source | File |
 |---|---|---|
+| New York State DOT bid data, July–Oct 2026 lettings | [NYSDOT](https://www.dot.ny.gov) Bid Tabulations: "Bid Tabulation / Spread Report" PDFs (`data/nysdot/`), converted with `clean_nysdot.py` | `data/nysdot_2026_bid_items.csv` |
 | Oregon DOT 2025 bid data | [ODOT Bid Item Prices](https://www.oregon.gov/odot/business/pages/average_bid_item_prices.aspx), "2025 BID DATA" workbook, converted with `clean_odot.py` | `data/odot_2025_bid_items.csv` |
 | Producer Price Index: construction materials (WPUSI012011), steel mill products (WPU1017), ready-mix concrete (WPU1333) | U.S. Bureau of Labor Statistics via [FRED](https://fred.stlouisfed.org/series/WPUSI012011) | `data/ppi_construction.csv` |
 | Sample project materials, quotes, and POs | Fictional, written for this demo | `data/materials.csv`, `data/bids.csv`, `data/purchase_orders.csv` |
@@ -182,8 +190,16 @@ several lines of one contract, and some item numbers (such as `0990` special ite
 different work, so the app treats an item as its number plus its description and keeps repeated lines
 separate.
 
+NYSDOT's spread report names every bidder and gives each item's number, quantity, and unit price, but
+not its description or (except for lump sums) its unit, so New York items are labeled by number.
+Extended amounts are quantity × unit price; for every contract, each bidder's total matches the total
+printed in the PDF to the cent. `vendor_ranking` is the bidder's position by that total. Change notices
+where all bids were rejected (D265817, D265849) have no bids and are skipped, as would be any section
+marked as an alternate.
+
 To refresh the data, replace the CSV in `data/` and run `python -m sciq.seed` again. For a new ODOT year,
-download the workbook and run `python -m sciq.clean_odot "<workbook>.xlsx"` from `backend/`.
+download the workbook and run `python -m sciq.clean_odot "<workbook>.xlsx"` from `backend/`. For new
+NYSDOT lettings, add the PDFs (or a .zip of them) to `data/nysdot/` and run `python -m sciq.clean_nysdot`.
 
 ### Project files (for importing your own project)
 | File | One row per | Columns |
@@ -206,12 +222,14 @@ SupplyChainIQ/
 │   ├── sciq/
 │   │   ├── engine.py         validation, bid leveling, recommendations and reasons,
 │   │   │                     order-by dates, PO status, budget, supplier scorecard
-│   │   ├── real_bids.py      ODOT bidder totals, contract summary, leveling sheet, benchmarks
+│   │   ├── real_bids.py      DOT bidder totals, contract summary, leveling sheet, benchmarks,
+│   │   │                     contractor stats
 │   │   ├── price_trends.py   PPI summary and cost-of-waiting estimate
 │   │   ├── db.py             PostgreSQL schema; loads and saves DataFrames
 │   │   ├── api.py            FastAPI endpoints; serves the built frontend
 │   │   ├── seed.py           creates the tables and loads data/
-│   │   └── clean_odot.py     converts ODOT's Excel workbook to CSV
+│   │   ├── clean_odot.py     converts ODOT's Excel workbook to CSV
+│   │   └── clean_nysdot.py   converts NYSDOT bid tabulation PDFs to CSV
 │   ├── tests/                pytest: rules, database round trip, API
 │   └── requirements.txt
 ├── frontend/
@@ -230,7 +248,8 @@ SupplyChainIQ/
 cd backend
 pytest
 ```
-49 tests cover each procurement rule, the data checks, the ODOT and price analysis, the database round
+77 tests cover each procurement rule, the data checks, the NYSDOT PDF parser, the DOT and price analysis,
+that the vectorized rules match the earlier row-by-row versions exactly, the database round
 trip (loading from PostgreSQL gives the same results as the CSVs), and every API endpoint, including
 rejected imports. The tests use a temporary SQLite database, so PostgreSQL doesn't need to be running. To
 run the API tests against PostgreSQL, set `TEST_DATABASE_URL`.
@@ -239,8 +258,8 @@ To check the frontend types and build: `npm run build` in `frontend/`.
 
 ## Limitations
 - The sample project is fictional and small. Real lead times and prices vary by market and season.
-- ODOT data is highway and bridge work in Oregon; unit prices don't transfer directly to buildings or
-  other states.
+- DOT data covers New York (July–Oct 2026 lettings) and Oregon (2025) highway and bridge work; unit prices
+  don't transfer directly to buildings or other states.
 - The cost-of-waiting estimate assumes the last 12 months' price change continues. It is a planning
   estimate, not a forecast.
 - The outlier flag (a bid 3× above or below the item median) is a prompt to check scope, not proof of an
