@@ -33,7 +33,7 @@ export function ProjectDataPage() {
 
   return (
     <>
-      <PageHeader title="Project data" description="The project lives in PostgreSQL. Load your own project from three CSV files, or put the fictional sample project back." />
+      <PageHeader title="Project data" description="The project lives in PostgreSQL. Load your own project from three CSV files, or restore one of the sample projects." />
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -50,7 +50,20 @@ export function ProjectDataPage() {
             ))}
             <div className="flex flex-wrap gap-2 pt-2">
               <Button disabled={!ready || mutation.isPending} onClick={submit}><Upload /> Import and replace</Button>
-              <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate(null)}><RotateCcw /> Restore sample project</Button>
+            </div>
+            <div className="space-y-2 rounded-md border p-3">
+              <div className="text-sm font-medium text-foreground">Restore a sample project</div>
+              <div className="flex flex-wrap gap-2">
+                {(["ny", "building"] as const).map((s) => (
+                  <Button key={s} variant="outline" size="sm" disabled={mutation.isPending} onClick={() => mutation.mutate(s)}>
+                    <RotateCcw /> {meta.data?.samples[s] ?? s}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                The New York sample uses the pay items and quantities of NYSDOT contract D265689 with illustrative quotes, dates and POs.
+                The building sample is entirely fictional. Currently loaded: <strong className="text-foreground">{meta.data?.project?.name ?? "–"}</strong>.
+              </p>
             </div>
             {mutation.isError && <ErrorCard error={mutation.error} />}
             {mutation.isSuccess && (

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Award, CheckCircle2, CircleAlert, Clock, Info, PackageSearch, XCircle } from "lucide-react";
+import { Award, CheckCircle2, CircleAlert, Clock, Info, Landmark, PackageSearch, XCircle } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Legend, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader } from "@/components/PageHeader";
 import { ErrorCard, Loading } from "@/components/QueryState";
@@ -8,7 +8,7 @@ import { axisProps, CHART, ChartTooltip } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useComparison, usePackages, type Comparison, type ComparisonBid } from "@/lib/api";
+import { useComparison, usePackages, type Comparison, type ComparisonBid, type PriceCheck } from "@/lib/api";
 import { date, money, moneyDelta, moneyShort, qty } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { actionVariant } from "@/lib/status";
@@ -125,6 +125,8 @@ function ComparisonView({ c }: { c: Comparison }) {
         </div>
       </Card>
 
+      {c.price_check && <PriceCheckPanel pc={c.price_check} bids={c.bids} unit={m.unit} />}
+
       {c.bids.length === 0 ? (
         <Card className="flex flex-col items-center gap-2 p-10 text-center">
           <PackageSearch className="h-8 w-8 text-navy-300" />
@@ -170,6 +172,58 @@ function ComparisonView({ c }: { c: Comparison }) {
         </>
       )}
     </div>
+  );
+}
+
+/** NYSDOT bid prices for the same pay item, with each supplier quote placed on that range. */
+function PriceCheckPanel({ pc, bids, unit }: { pc: PriceCheck; bids: ComparisonBid[]; unit: string }) {
+  const lo = Math.min(pc.low, ...bids.map((b) => b.unit_price));
+  const hi = Math.max(pc.high, ...bids.map((b) => b.unit_price));
+  // Log scale: NY prices for one item can span 10x or more.
+  const pos = (v: number) => (hi > lo && v > 0 ? ((Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo))) * 100 : 50);
+  const vsMedian = (v: number) => v / pc.median - 1;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Landmark className="h-4 w-4 text-navy-400" /> NYSDOT price check</CardTitle>
+        <CardDescription>
+          NY highway bid prices, July–Oct 2026: every bid on pay item {pc.item_no} across {pc.contracts} contract{pc.contracts === 1 ? "" : "s"} ({pc.bids} bids).
+          Bid prices include installation, so treat this as a sense check, not a quote.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5">
+        <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+          <Fact label="NY low" value={`${money(pc.low)}/${unit}`} />
+          <Fact label="NY median" value={`${money(pc.median)}/${unit}`} />
+          <Fact label="NY high" value={`${money(pc.high)}/${unit}`} />
+          <Fact label="Median winning bid" value={pc.median_winning === null ? "–" : `${money(pc.median_winning)}/${unit}`} hint="Median unit price of the low bidder on each contract" />
+        </dl>
+        <div aria-hidden className="relative mx-2 h-10">
+          <div className="absolute top-4 h-1.5 rounded-full bg-slate-200" style={{ left: `${pos(pc.low)}%`, width: `${pos(pc.high) - pos(pc.low)}%` }} />
+          <div className="absolute top-2.5 h-4 w-0.5 bg-navy-900" style={{ left: `${pos(pc.median)}%` }} title={`NY median ${money(pc.median)}`} />
+          {bids.map((b) => (
+            <div key={b.bid_id} className="absolute top-3 h-3.5 w-3.5 -translate-x-1/2 rounded-full border-2 border-white bg-sky-500 shadow"
+              style={{ left: `${pos(b.unit_price)}%` }} title={`${b.supplier}: ${money(b.unit_price)}/${unit}`} />
+          ))}
+        </div>
+        <ul className="space-y-1 text-sm">
+          {bids.map((b) => {
+            const d = vsMedian(b.unit_price);
+            return (
+              <li key={b.bid_id} className="flex flex-wrap justify-between gap-2">
+                <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full bg-sky-500" />{b.supplier}</span>
+                <span className="tabular">{money(b.unit_price)}/{unit} <span className={cn("ml-2 text-xs", Math.abs(d) < 0.1 ? "text-muted-foreground" : d > 0 ? "text-red-700" : "text-emerald-700")}>
+                  {d >= 0 ? "+" : ""}{(d * 100).toFixed(0)}% vs NY median</span></span>
+              </li>
+            );
+          })}
+        </ul>
+        {pc.contracts < 3 && (
+          <p className="text-xs text-amber-800">Only {pc.contracts} NY contract{pc.contracts === 1 ? "" : "s"} used this item, so the range is thin.</p>
+        )}
+        <p className="text-xs text-muted-foreground">Grey bar: NY low to high (log scale). Dark line: NY median. Blue dots: supplier quotes.</p>
+      </CardContent>
+    </Card>
   );
 }
 

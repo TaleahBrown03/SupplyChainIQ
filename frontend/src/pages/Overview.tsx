@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { ColumnDef } from "@tanstack/react-table";
-import { AlertOctagon, ArrowRight, Boxes, CalendarClock, ClipboardX, Wallet } from "lucide-react";
+import { AlertOctagon, ArrowRight, Boxes, CalendarClock, ClipboardX, Info, Wallet } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DataTable } from "@/components/DataTable";
 import { KpiCard } from "@/components/KpiCard";
@@ -11,13 +11,14 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { axisProps, CHART, ChartTooltip } from "@/components/charts";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useDashboard, type Recommendation } from "@/lib/api";
+import { useDashboard, useMeta, type Recommendation } from "@/lib/api";
 import { date, money, moneyDelta, moneyShort } from "@/lib/format";
 import { useSettings } from "@/lib/settings";
 import { actionVariant } from "@/lib/status";
 
 export function OverviewPage() {
   const { data, error, isLoading } = useDashboard();
+  const project = useMeta().data?.project;
   const { settings } = useSettings();
   const navigate = useNavigate();
 
@@ -50,6 +51,13 @@ export function OverviewPage() {
         title="Procurement overview"
         description={`Where the project stands on ${date(settings.as_of)}: what has to be bought, what is late, and how cost compares with budget.`}
       />
+
+      {project?.note && (
+        <div role="note" className="mb-6 flex gap-2 rounded-md border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <div><span className="font-medium">{project.note}</span>{project.source && <span className="text-sky-800"> Source: {project.source}.</span>}</div>
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <KpiCard label="Materials tracked" value={k.materials} icon={Boxes} sub={`${k.needs_bids} still need bids`} />

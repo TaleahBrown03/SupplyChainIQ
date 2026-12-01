@@ -49,8 +49,17 @@ export interface Comparison {
   material: {
     material_id: string; package: string; description: string; unit: string; quantity: number;
     status: string; budget: number; need_by_date: string; latest_safe_delivery: string;
+    pay_item: string | null;
   };
   bids: ComparisonBid[]; recommended_bid_id: string | null; action: string; reasons: string[];
+  price_check: PriceCheck | null;
+}
+
+/** NYSDOT bid unit prices for the material's pay item, across all parsed NY contracts. */
+export interface PriceCheck {
+  item_no: string; item: string; contracts: number; bids: number;
+  low: number; median: number; high: number; median_winning: number | null;
+  first_bid: string; last_bid: string;
 }
 
 export interface PurchaseOrder {
@@ -80,7 +89,11 @@ export interface SupplierDetail {
 export interface Meta {
   default_as_of: string; default_buffer_weeks: number; default_warning_days: number;
   tables: Record<string, number>; has_odot: boolean; has_ppi: boolean;
+  project: ProjectInfo | null; samples: Record<Sample, string>;
 }
+
+export interface ProjectInfo { name: string; note: string | null; source: string | null }
+export type Sample = "ny" | "building";
 
 export interface OdotContract {
   contract_no: string; bid_date: string; region: number; project_name: string; bid_items: number;
@@ -208,10 +221,11 @@ export const usePrices = (sinceYear: number) =>
 export function useProjectMutation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (files: FormData | null) =>
-      files
-        ? request<{ ok: true; tables: Record<string, number> }>("/api/project/import", { method: "POST", body: files })
-        : request<{ ok: true; tables: Record<string, number> }>("/api/project/reset", { method: "POST" }),
+    /** Files to import, or which sample project to restore. */
+    mutationFn: (input: FormData | Sample) =>
+      input instanceof FormData
+        ? request<{ ok: true; tables: Record<string, number> }>("/api/project/import", { method: "POST", body: input })
+        : request<{ ok: true; tables: Record<string, number> }>(`/api/project/reset?sample=${input}`, { method: "POST" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["project"] });
       qc.invalidateQueries({ queryKey: ["meta"] });

@@ -69,7 +69,7 @@ export function AppLayout() {
           ))}
         </nav>
         <div className="border-t border-white/10 px-5 py-4 text-[11px] leading-relaxed text-navy-400">
-          Sample project data is fictional. DOT and BLS data are public.
+          Sample quantities come from a real NYSDOT contract; quotes, dates and POs are illustrative. DOT and BLS data are public.
         </div>
       </aside>
 

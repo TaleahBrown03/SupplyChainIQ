@@ -16,9 +16,12 @@ It uses two kinds of data:
   (38 contracts, 14,206 bid lines, with contractor names), every ranked bid on Oregon DOT's 2025 contracts
   (59 contracts, 23,429 bid lines), and the U.S. Bureau of Labor Statistics Producer Price Index for construction
   materials, steel, and ready-mix concrete.
-- **A fictional sample project** (13 materials across concrete, steel, openings, finishes, MEP, and
-  elevators) for the parts that need private company data: supplier lead times, quotes, and purchase
-  orders. Supplier names and prices there are made up. You can load your own project from CSV files.
+- **A sample project built from a real New York job.** The 18 largest material pay items (concrete,
+  reinforcing steel, precast box culverts, bridge railing, fill and stone, subbase, asphalt, guide rail) of
+  NYSDOT contract D265689, Replacement of Six Culverts (let Aug 13, 2026), with their real item numbers,
+  descriptions, units and quantities. Budgets are real NY median bid prices. NYSDOT doesn't publish
+  supplier quotes, lead times or POs, so those, the supplier names and the dates are illustrative. The
+  original fictional building project is kept as a second sample, and you can load your own from CSV files.
 
 ## Contents
 - [Screens](#screens)
@@ -26,6 +29,7 @@ It uses two kinds of data:
 - [Architecture](#architecture)
 - [How it works](#how-it-works)
 - [Sample results](#sample-results-as-of-dec-1-2026-2-week-buffer)
+- [The New York sample project](#the-new-york-sample-project)
 - [What the real data shows](#what-the-real-data-shows)
 - [API](#api)
 - [Data](#data)
@@ -37,7 +41,7 @@ It uses two kinds of data:
 | Screen | What it shows |
 |---|---|
 | **Overview** | KPI cards, late and at-risk materials in priority order, projected variance by package, and one purchase recommendation per open material |
-| **Bid comparison** | Pick a trade package and compare supplier bids side by side: unit price, freight, excluded scope and the allowance to cover it, evaluated total, lead time, and bid validity. Shows the recommended supplier with plain-language reasons, and a chart of what makes up each total |
+| **Bid comparison** | Pick a trade package and compare supplier bids side by side: unit price, freight, excluded scope and the allowance to cover it, evaluated total, lead time, and bid validity. Shows the recommended supplier with plain-language reasons, a chart of what makes up each total, and a NYSDOT price check (NY low, median and high bid prices for the same pay item) |
 | **Order-by schedule** | Order-by date for every material, with status indicators (*Past order-by date*, *Order soon*, *Needs bids*, *On track*) and filters |
 | **Purchase orders** | Open and received POs, days past the promised date, and committed spend |
 | **Budget** | Budget vs committed POs plus forecast from recommended bids, by package |
@@ -129,14 +133,37 @@ nothing was received, at risk if the promise falls after or inside the buffer be
 Items with no bids yet are carried at budget.
 
 ## Sample results (as of Dec 1, 2026, 2-week buffer)
-- **Switchgear** is past its order-by date and no bid can arrive in time, so the app recommends expediting
-  the fastest bid (20 weeks, arriving 3 days late) or resequencing the electrical work
-- **Curtain wall and elevators** must be ordered now. The cheapest bid for each misses the schedule, so the
-  app recommends a faster supplier and shows the price premium
-- **Plumbing fixtures:** the lowest unit price ($610) loses once $9,500 freight and $18,000 for excluded
-  fixture carriers are added; the recommended bid is $3,400 lower overall
-- **Ductwork PO** is 6 days past its promised date; **rebar** arrived 4 days late
-- **Metals** is projected about 4% over budget, driven by the structural steel PO
+For the New York sample. Quotes, lead times and dates are illustrative, so these show what the app does
+rather than facts about the real job.
+- **The 16 ft × 8 ft precast box culvert** (M03) is past its order-by date and no quote (13 to 16 weeks)
+  can arrive before mid-February, so the app recommends expediting the fastest quote (13 weeks, 15 days
+  late) or resequencing the culvert work
+- **The 8 ft × 4 ft box culvert and select granular fill** must be ordered within two weeks. The cheapest
+  culvert quote needs 16 weeks, so the app recommends the 12-week supplier and shows the premium
+- **Footing concrete:** the cheapest quote has expired; **epoxy-coated rebar:** the lowest unit price loses
+  once the excluded coating repair is priced in
+- **The 9 ft × 5 ft box culvert PO** is 8 days past its promised date; **bedding material** arrived on time
+- **Drainage** is projected 15% over budget (precast quotes above the NY median); the project overall is
+  about 7% under budget
+- **NYSDOT price check:** each material's quotes are shown against the low, median and high NY bid prices
+  for the same pay item
+
+## The New York sample project
+`python -m sciq.build_ny_sample` (from `backend/`) rebuilds `data/materials.csv`, `bids.csv`,
+`purchase_orders.csv` and `project.json` from `data/nysdot_2026_bid_items.csv`. The output is the same every
+time.
+
+| | Source |
+|---|---|
+| Items, descriptions, units, quantities | NYSDOT D265689 bid tabulation (real) |
+| Budget unit cost | Median of every NY bid on the same pay item across 38 contracts; this contract's low-bid price when fewer than 3 contracts used it (real) |
+| Quote prices | Drawn from the 15th–85th percentile of real NY bids for the item (illustrative) |
+| Supplier names, freight, exclusions | Fictional |
+| Lead times | Ranges from market reports where one exists: ready-mix 1–2 weeks, rebar 4–8, precast 8–16. Bridge railing (10–16), guide rail (6–10), aggregates and asphalt (1) are assumptions. Sources are listed in `build_ny_sample.py` |
+| Need-by dates, POs | A phased schedule from the Aug 13, 2026 letting: culverts and earthwork Dec–Mar, structures Apr–Jun, paving and guide rail Jun–Aug 2027 (illustrative) |
+
+NYSDOT bid prices include installation, so read the quotes as furnished-and-installed prices from suppliers
+or subcontractors. A material-only quote (ready-mix at the plant, say) would be lower.
 
 ## What the real data shows
 - **New York State DOT, July–October 2026:** 38 contracts and $363M in low bids, with a median of 5
@@ -150,7 +177,7 @@ Items with no bids yet are carried at budget.
   items not included). The app shows both ODOT's rank and its own position by total instead of assuming.
 - **Prices (BLS PPI through Oct 2026):** construction materials up 12.1% over 12 months and steel mill
   products up 32.9%, while ready-mix concrete is up 2.4%. At those rates, waiting 3 months to buy the open
-  packages in the sample project would add an estimated $226K.
+  packages in the New York sample project would add an estimated $76K.
 
 ## API
 Project endpoints accept the planning settings as query parameters: `as_of` (date, default 2026-12-01),
@@ -166,7 +193,7 @@ Project endpoints accept the planning settings as query parameters: `as_of` (dat
 | GET | `/api/budget` | Budget, committed, forecast, and variance by package |
 | GET | `/api/suppliers` · `/api/suppliers/{name}` | Supplier scorecard and one supplier's bids and POs |
 | POST | `/api/project/import` | Replace project data with three CSV files (validated first) |
-| POST | `/api/project/reset` | Restore the sample project |
+| POST | `/api/project/reset?sample=ny\|building` | Restore a sample project (default: the New York sample) |
 | GET | `/api/odot/summary` · `/api/odot/contracts/{no}` | DOT headline numbers, contracts, and one contract's leveling |
 | GET | `/api/odot/contractors` | Per-contractor bids, wins, win rate, value won, and losing margin (New York only) |
 | GET | `/api/odot/items` · `/api/odot/benchmark` | Common bid items and unit price benchmarks |
@@ -183,7 +210,8 @@ Every `/api/odot/*` endpoint takes `state=NY` (default) or `state=OR`. Responses
 | NYSDOT Pay Item Catalog (item descriptions and units for the New York bids) | [pic.dot.ny.gov](https://pic.dot.ny.gov), US Customary export to Excel | `data/nysdot/PIC_US_Customary_Export.xlsx` |
 | Oregon DOT 2025 bid data | [ODOT Bid Item Prices](https://www.oregon.gov/odot/business/pages/average_bid_item_prices.aspx), "2025 BID DATA" workbook, converted with `clean_odot.py` | `data/odot_2025_bid_items.csv` |
 | Producer Price Index: construction materials (WPUSI012011), steel mill products (WPU1017), ready-mix concrete (WPU1333) | U.S. Bureau of Labor Statistics via [FRED](https://fred.stlouisfed.org/series/WPUSI012011) | `data/ppi_construction.csv` |
-| Sample project materials, quotes, and POs | Fictional, written for this demo | `data/materials.csv`, `data/bids.csv`, `data/purchase_orders.csv` |
+| New York sample project | Items and quantities from NYSDOT D265689 and budgets from NY bid prices; quotes, lead times, dates and POs illustrative ([details](#the-new-york-sample-project)), built with `build_ny_sample.py` | `data/materials.csv`, `data/bids.csv`, `data/purchase_orders.csv`, `data/project.json` |
+| Building sample project | Fictional, written for this demo | `data/samples/building/` |
 
 The ODOT file does not include bidder names, so bidders are labeled by ODOT's ranking. 381 bid lines on 5
 contracts have no ranking and are left out of the analysis. In the ODOT file, an item can appear on
@@ -208,7 +236,7 @@ It reports how many bid lines have no match in the pay item list; export a fresh
 ### Project files (for importing your own project)
 | File | One row per | Columns |
 |---|---|---|
-| `materials.csv` | material or trade package | material_id, package, csi_division, description, unit, quantity, budget_unit_cost, need_by_date, status |
+| `materials.csv` | material or trade package | material_id, package, csi_division, description, unit, quantity, budget_unit_cost, need_by_date, status, and optionally pay_item (a NYSDOT item number, for the price check) |
 | `bids.csv` | supplier bid | bid_id, material_id, supplier, unit_price, freight, lead_time_weeks, exclusions, exclusion_allowance, valid_until |
 | `purchase_orders.csv` | purchase order | po_number, material_id, supplier, order_date, promised_date, received_date, po_amount |
 
@@ -232,6 +260,7 @@ SupplyChainIQ/
 │   │   ├── db.py             PostgreSQL schema; loads and saves DataFrames
 │   │   ├── api.py            FastAPI endpoints; serves the built frontend
 │   │   ├── seed.py           creates the tables and loads data/
+│   │   ├── build_ny_sample.py builds the New York sample project from NYSDOT D265689
 │   │   ├── clean_odot.py     converts ODOT's Excel workbook to CSV
 │   │   └── clean_nysdot.py   converts NYSDOT bid tabulation PDFs to CSV
 │   ├── tests/                pytest: rules, database round trip, API
@@ -242,7 +271,9 @@ SupplyChainIQ/
 │       ├── components/       layout, data table, KPI cards, status badges, charts
 │       │   └── ui/           shadcn/ui components
 │       └── lib/              API client, formatting, shared settings
-├── data/                     CSV source data
+├── data/                     CSV source data; the New York sample project
+│   ├── nysdot/               NYSDOT bid tab PDFs and the pay item list
+│   └── samples/building/     the fictional building sample
 ├── docs/screenshots/
 └── docker-compose.yml        local PostgreSQL
 ```
@@ -252,7 +283,7 @@ SupplyChainIQ/
 cd backend
 pytest
 ```
-81 tests cover each procurement rule, the data checks, the NYSDOT PDF parser and pay item matching, the DOT and price analysis,
+87 tests cover each procurement rule, both sample projects, the data checks, the NYSDOT PDF parser and pay item matching, the DOT and price analysis,
 that the vectorized rules match the earlier row-by-row versions exactly, the database round
 trip (loading from PostgreSQL gives the same results as the CSVs), and every API endpoint, including
 rejected imports. The tests use a temporary SQLite database, so PostgreSQL doesn't need to be running. To
@@ -264,7 +295,9 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the backend tests, the frontend
 build on every pull request and on pushes to `main`.
 
 ## Limitations
-- The sample project is fictional and small. Real lead times and prices vary by market and season.
+- The New York sample's items and quantities are real, but its quotes, lead times, dates and POs are
+  illustrative, and NYSDOT bid prices include installation. Real lead times and prices vary by market and
+  season.
 - DOT data covers New York (July–Oct 2026 lettings) and Oregon (2025) highway and bridge work; unit prices
   don't transfer directly to buildings or other states.
 - The cost-of-waiting estimate assumes the last 12 months' price change continues. It is a planning
