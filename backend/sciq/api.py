@@ -11,10 +11,12 @@ import math
 import threading
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -68,25 +70,29 @@ def records(df: pd.DataFrame) -> list[dict]:
 class Store:
     """Loads data from the database once and caches the analysis results.
 
-    Importing new data bumps `version`, which clears every cached result.
+    Importing new data calls invalidate(), which clears every cached result.
     """
 
     def __init__(self, engine=None):
         self.engine = engine or db.get_engine()
-        self.version = 0
         self._lock = threading.Lock()
 
     def invalidate(self):
         with self._lock:
-            self.version += 1
             self.project.cache_clear()
+            self.project_info.cache_clear()
             self.results.cache_clear()
             self.odot.cache_clear()
+            self.odot_contract.cache_clear()
             self.ppi.cache_clear()
 
     @lru_cache(maxsize=1)
     def project(self):
         return db.load_project(self.engine)
+
+    @lru_cache(maxsize=1)
+    def project_info(self):
+        return db.load_project_info(self.engine)
 
     @lru_cache(maxsize=64)
     def results(self, as_of: dt.date, buffer_weeks: int, warning_days: int):
@@ -98,14 +104,23 @@ class Store:
         return e.Settings(as_of=pd.Timestamp(as_of), buffer_weeks=buffer_weeks,
                           warning_days=warning_days)
 
-    @lru_cache(maxsize=1)
-    def odot(self):
-        df = db.load_odot(self.engine)
+    @lru_cache(maxsize=len(db.STATES))
+    def odot(self, state: str):
+        df = db.load_odot(self.engine, state)
         if df is None:
             return None
         summary = rb.contract_summary(df)
-        return {"df": df, "summary": summary, "headline": rb.headline(df, summary),
-                "items": rb.common_items(df, min_contracts=8)}
+        headline = rb.headline(df, summary)
+        # Only states that publish bidder names can count contractors.
+        headline["contractors"] = int(df["bidder_name"].nunique()) if "bidder_name" in df else None
+        return {"df": df, "summary": summary, "headline": headline,
+                "items": rb.common_items(df, min_contracts=8),
+                "contractors": rb.contractor_stats(df) if "bidder_name" in df else None}
+
+    @lru_cache(maxsize=256)
+    def odot_contract(self, state: str, contract_no: str) -> dict:
+        """One contract's leveling, ready for JSON. Raises KeyError if there's no such contract."""
+        return contract_detail(self.odot(state), contract_no)
 
     @lru_cache(maxsize=1)
     def ppi(self):
@@ -113,6 +128,7 @@ class Store:
 
 
 app = FastAPI(title="SupplyChainIQ API", version="2.0")
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 store: Store | None = None
 
 
@@ -151,10 +167,12 @@ def with_level(schedule: pd.DataFrame) -> pd.DataFrame:
 
 @app.get("/api/meta")
 def meta(st: Store = Depends(get_store)):
+    tables = db.counts(st.engine)
     return {"default_as_of": DEFAULT_AS_OF.isoformat(), "default_buffer_weeks": 2,
             "default_warning_days": 14, "risk_levels": RISK_LEVEL,
-            "tables": db.counts(st.engine), "has_odot": st.odot() is not None,
-            "has_ppi": st.ppi() is not None}
+            "tables": tables, "has_odot": tables["odot_bid_items"] > 0,
+            "has_ppi": tables["ppi_observations"] > 0, "project": st.project_info(),
+            "samples": {k: seed_mod.sample_info(k)["name"] for k in seed_mod.SAMPLES}}
 
 
 @app.get("/api/dashboard")
@@ -199,6 +217,9 @@ def comparison(material_id: str, p: Params = Depends(), st: Store = Depends(get_
             "arrives_if_ordered_today", "valid_until", "bid_valid", "meets_schedule",
             "qualified", "note"]
     c["bids"] = c["bids"][cols]
+    # NYSDOT price check: what NY highway bidders charged for the same pay item.
+    ny = st.odot("NY") if c["material"]["pay_item"] else None
+    c["price_check"] = rb.price_check(ny["df"], c["material"]["pay_item"]) if ny else None
     return jsonable(c)
 
 
@@ -254,7 +275,7 @@ async def import_project(materials: UploadFile = File(...), bids: UploadFile = F
     """Replace the project data with three uploaded CSVs (validated first)."""
     try:
         frames = {
-            "materials": pd.read_csv(materials.file, dtype={"csi_division": str}),
+            "materials": pd.read_csv(materials.file, dtype=e.CSV_DTYPES),
             "bids": pd.read_csv(bids.file),
             "purchase_orders": pd.read_csv(purchase_orders.file),
         }
@@ -268,35 +289,40 @@ async def import_project(materials: UploadFile = File(...), bids: UploadFile = F
 
 
 @app.post("/api/project/reset")
-def reset_project(st: Store = Depends(get_store)):
-    """Put the fictional sample project back."""
-    db.replace_project(st.engine, seed_mod.load_sample_project())
+def reset_project(sample: Literal["ny", "building"] = Query(seed_mod.DEFAULT_SAMPLE,
+                  description="ny: the sample built from NYSDOT contract D265689; building: the fictional building"),
+                  st: Store = Depends(get_store)):
+    """Replace the project with one of the sample projects."""
+    seed_mod.load_sample(st.engine, sample)
     st.invalidate()
     return {"ok": True, "tables": db.counts(st.engine)}
 
 
-# ---------------------------------------------------------------- ODOT endpoints
+# ---------------------------------------------------------------- DOT bid endpoints
+# The paths keep their original /api/odot/ names; ?state= picks the state.
 
-def odot_or_404(st: Store):
-    o = st.odot()
+State = Literal["NY", "OR"]
+STATE_QUERY = Query("NY", description="Which state's DOT bids: NY (New York) or OR (Oregon)")
+
+
+def odot_or_404(st: Store, state: str):
+    o = st.odot(state)
     if o is None:
-        raise HTTPException(404, "ODOT data not loaded. Run python -m sciq.seed.")
+        raise HTTPException(404, f"DOT bid data for {state} not loaded. Run python -m sciq.seed.")
     return o
 
 
 @app.get("/api/odot/summary")
-def odot_summary(st: Store = Depends(get_store)):
-    o = odot_or_404(st)
-    return jsonable({"headline": o["headline"], "contracts": o["summary"]})
+def odot_summary(state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    o = odot_or_404(st, state)
+    return jsonable({"state": state, "headline": o["headline"], "contracts": o["summary"]})
 
 
-@app.get("/api/odot/contracts/{contract_no}")
-def odot_contract(contract_no: str, st: Store = Depends(get_store)):
-    o = odot_or_404(st)
+def contract_detail(o: dict, contract_no: str) -> dict:
     df = o["df"]
     one = df[df["contract_no"] == contract_no]
     if one.empty:
-        raise HTTPException(404, f"No contract {contract_no}")
+        raise KeyError(contract_no)
     totals = rb.bidder_totals(one)
     sheet = rb.leveling_sheet(df, contract_no)
     order = totals["bidder"].tolist()
@@ -317,14 +343,33 @@ def odot_contract(contract_no: str, st: Store = Depends(get_store)):
                      "drivers": drivers, "flagged": sum(x["outlier_bid"] for x in lines)})
 
 
+@app.get("/api/odot/contracts/{contract_no}")
+def odot_contract(contract_no: str, state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    odot_or_404(st, state)
+    try:
+        return st.odot_contract(state, contract_no)
+    except KeyError:
+        raise HTTPException(404, f"No contract {contract_no}")
+
+
+@app.get("/api/odot/contractors")
+def odot_contractors(state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    """Bids, wins, and losing margins per contractor (states that publish names only)."""
+    o = odot_or_404(st, state)
+    if o["contractors"] is None:
+        raise HTTPException(404, f"{state} DOT data doesn't name bidders, so there are no contractor stats.")
+    return jsonable(o["contractors"])
+
+
 @app.get("/api/odot/items")
-def odot_items(st: Store = Depends(get_store)):
-    return jsonable(odot_or_404(st)["items"])
+def odot_items(state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    return jsonable(odot_or_404(st, state)["items"])
 
 
 @app.get("/api/odot/benchmark")
-def odot_benchmark(item_no: str, item: str | None = None, st: Store = Depends(get_store)):
-    o = odot_or_404(st)
+def odot_benchmark(item_no: str, item: str | None = None, state: State = STATE_QUERY,
+                   st: Store = Depends(get_store)):
+    o = odot_or_404(st, state)
     bench = rb.item_benchmark(o["df"], item_no, item)
     if bench.empty:
         raise HTTPException(404, f"No bids for item {item_no}")

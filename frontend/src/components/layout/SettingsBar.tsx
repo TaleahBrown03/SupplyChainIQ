@@ -3,18 +3,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useMeta } from "@/lib/api";
 import { DEFAULT_SETTINGS, useSettings } from "@/lib/settings";
 
 /** The planning settings (formerly the Streamlit sidebar), shared by every project screen. */
 export function SettingsBar() {
   const { settings, setSettings } = useSettings();
+  const meta = useMeta();
   const changed = JSON.stringify(settings) !== JSON.stringify(DEFAULT_SETTINGS);
   return (
     <header className="sticky top-0 z-20 border-b bg-card/95 backdrop-blur">
       <div className="mx-auto flex max-w-[1400px] flex-wrap items-end gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <div className="mr-auto">
           <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Project</div>
-          <div className="text-sm font-semibold text-navy-900">Sample project <span className="font-normal text-muted-foreground">(fictional data)</span></div>
+          <div className="text-sm font-semibold text-navy-900">{meta.data?.project?.name ?? "Project"}</div>
         </div>
         <div className="space-y-1">
           <Label htmlFor="as-of">As-of date</Label>

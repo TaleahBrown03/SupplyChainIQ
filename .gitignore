@@ -14,7 +14,7 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+/lib/
 lib64/
 parts/
 sdist/
@@ -226,3 +226,12 @@ __marimo__/
 node_modules/
 frontend/dist/
 *.tsbuildinfo
+
+# Local junk (some already covered above; listed here so the intent is clear)
+.DS_Store
+__pycache__/
+*.pyc
+.pytest_cache/
+frontend/dist/
+frontend/node_modules/
+.env

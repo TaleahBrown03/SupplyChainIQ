@@ -206,8 +206,46 @@ def test_bid_for_unknown_material_is_reported():
 
 # ---------------------------------------------------------------- sample data
 
-def test_sample_data_results():
-    r = e.run_all(e.load_data(), settings())
+BUILDING = e.DATA_DIR / "samples" / "building"
+
+
+def test_ny_sample_results():
+    """The default sample: 18 pay items from NYSDOT D265689 with illustrative quotes and dates."""
+    f = e.load_data()
+    assert len(f["materials"]) == 18 and f["materials"]["pay_item"].notna().all()
+    assert "606.10" in set(f["materials"]["pay_item"])          # read as text, not 606.1
+    r = e.run_all(f, settings())
+    risk = r["schedule"].set_index("material_id")["risk"]
+    assert risk["M03"] == "Past order-by date"
+    assert risk["M02"] == "PO past promised date"
+    assert risk["M04"] == "Order soon" and risk["M06"] == "Order soon"
+    assert risk["M01"] == "Delivered"
+    rec = r["recommendations"].set_index("material_id")
+    assert "expedite" in rec.loc["M03", "action"]
+    assert rec.loc["M04", "action"].startswith("Award to faster bidder")
+    assert r["kpis"]["late_pos"] == 1 and r["kpis"]["materials"] == 18
+
+
+def test_ny_sample_budget_is_ny_median_price():
+    from sciq import build_ny_sample as ny
+    stats = ny.item_stats(rb.load(rb.NYSDOT_CSV))
+    m = e.load_data()["materials"].set_index("pay_item")
+    # 556.0202 is on 9 NY contracts: budget is the median of all NY bids.
+    assert m.loc["556.0202", "budget_unit_cost"] == pytest.approx(stats.loc["556.0202", "median"])
+    # 603.64160815 is only on this contract: budget falls back to its low-bid price.
+    assert stats.loc["603.64160815", "contracts"] < 3
+    assert m.loc["603.64160815", "budget_unit_cost"] == pytest.approx(stats.loc["603.64160815", "low_bid_price"])
+
+
+def test_ny_sample_is_reproducible(tmp_path):
+    from sciq import build_ny_sample as ny
+    ny.write(ny.build(pd.read_csv(rb.NYSDOT_CSV, dtype={"item_no": str, "contract_no": str})), tmp_path)
+    for name in ("materials", "bids", "purchase_orders"):
+        assert (tmp_path / f"{name}.csv").read_text() == (e.DATA_DIR / f"{name}.csv").read_text()
+
+
+def test_building_sample_results():
+    r = e.run_all(e.load_data(BUILDING), settings())
     risk = r["schedule"].set_index("material_id")["risk"]
     assert risk["M11"] == "Past order-by date"
     assert risk["M10"] == "PO past promised date"
@@ -265,6 +303,37 @@ def test_leveling_sheet_explains_gap(tmp_path):
     assert sheet.loc["B", "low_vs_second"] == 100
 
 
+def test_bidder_name_used_as_label_when_present():
+    df = odot_rows([("C1", "A", 1, 100, 1), ("C1", "A", 1, 120, 2)])
+    df["bidder_name"] = ["ACME INC", "BETA LLC"]
+    df["item_description"], df["units"] = None, None
+    out = rb.prepare(df)
+    assert list(out["bidder"]) == ["ACME INC", "BETA LLC"]
+    assert list(out["item"]) == ["Item A", "Item A"]
+    assert rb.bidder_totals(out).iloc[0]["bidder"] == "ACME INC"
+
+
+def test_contractor_stats():
+    # C1: ACME 100 (won), BETA 110; C2: BETA 200 (won), ACME 260; C3: ACME alone 50 (won)
+    df = odot_rows([("C1", "A", 1, 100, 1), ("C1", "A", 1, 110, 2),
+                    ("C2", "A", 1, 200, 1), ("C2", "A", 1, 260, 2),
+                    ("C3", "A", 1, 50, 1)])
+    df["bidder_name"] = ["ACME", "BETA", "BETA", "ACME", "ACME"]
+    s = rb.contractor_stats(rb.prepare(df)).set_index("contractor")
+    assert list(s.index) == ["ACME", "BETA"]
+    assert s.loc["ACME", "contracts_bid"] == 3 and s.loc["ACME", "contracts_won"] == 2
+    assert s.loc["ACME", "win_rate"] == pytest.approx(2 / 3)
+    assert s.loc["ACME", "won_value"] == 150
+    assert s.loc["ACME", "median_over_low_when_lost"] == pytest.approx(0.3)
+    assert s.loc["BETA", "won_value"] == 200
+    assert s.loc["BETA", "median_over_low_when_lost"] == pytest.approx(0.1)
+
+
+def test_contractor_stats_need_names():
+    with pytest.raises(ValueError):
+        rb.contractor_stats(rb.prepare(odot_rows([("C1", "A", 1, 100, 1)])))
+
+
 def test_real_odot_file_loads():
     if not rb.ODOT_CSV.exists():
         pytest.skip("ODOT data not present")
@@ -287,9 +356,9 @@ def test_ppi_summary_and_escalation(tmp_path):
     f = e.load_data()
     r = e.run_all(f, settings())
     esc = pt.escalation(r["recommendations"], f["materials"], ppi, delay_months=6).set_index("material_id")
-    deck = r["recommendations"].set_index("material_id").loc["M04", "leveled_total"]
-    assert esc.loc["M04", "cost_of_waiting"] == pytest.approx(deck * 0.20 * 6 / 12)   # Metals uses steel
-    assert esc.loc["M05", "ppi_series"] == "WPUSI012011"
+    rebar = r["recommendations"].set_index("material_id").loc["M10", "leveled_total"]
+    assert esc.loc["M10", "cost_of_waiting"] == pytest.approx(rebar * 0.20 * 6 / 12)  # Metals uses steel
+    assert esc.loc["M03", "ppi_series"] == "WPUSI012011"                               # Drainage: all materials
 
 
 # ---------------------------------------------------------------- regression tests

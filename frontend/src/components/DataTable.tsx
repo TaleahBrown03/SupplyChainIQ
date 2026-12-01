@@ -18,7 +18,7 @@ declare module "@tanstack/react-table" {
 }
 
 interface Props<T> {
-  columns: ColumnDef<T, any>[];
+  columns: ColumnDef<T>[];
   data: T[];
   searchPlaceholder?: string;
   pageSize?: number;

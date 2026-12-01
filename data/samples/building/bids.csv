@@ -1,0 +1,32 @@
+bid_id,material_id,supplier,unit_price,freight,lead_time_weeks,exclusions,exclusion_allowance,valid_until
+B001,M01,Empire Ready-Mix,162,0,2,,0,2026-12-31
+B002,M01,Tri-State Concrete,168,0,2,,0,2026-12-31
+B003,M02,Hudson Rebar Co.,1320,6500,4,,0,2026-10-31
+B004,M02,Keystone Steel Supply,1365,4800,5,,0,2026-10-31
+B005,M03,Atlantic Steel Fabricators,4250,38000,18,,0,2026-10-15
+B006,M03,Liberty Structural,4190,52000,22,Shop drawings,35000,2026-10-15
+B007,M04,DeckPro Metals,3.95,14500,10,,0,2027-01-15
+B008,M04,Northeast Deck Supply,3.80,18000,12,Shear studs,42000,2027-01-15
+B009,M04,Keystone Steel Supply,4.25,9000,8,,0,2027-01-31
+B010,M05,Skyline Glazing,92,65000,24,,0,2027-01-31
+B011,M05,ClearSpan Facades,86,72000,30,,0,2027-01-31
+B012,M05,Harbor Glass Systems,94,48000,20,Field engineering,45000,2027-02-15
+B013,M06,Gotham Door & Hardware,745,6200,10,,0,2027-02-28
+B014,M06,Precision Openings,720,8800,12,Finish hardware,38000,2027-02-28
+B015,M06,Liberty Structural,810,4000,9,,0,2026-11-20
+B016,M08,Bayview Plumbing Supply,610,9500,8,Fixture carriers,18000,2027-01-31
+B017,M08,Metro Plumbing Distributors,655,7000,6,,0,2027-01-31
+B018,M09,Allied HVAC Equipment,94500,12000,16,,0,2027-01-15
+B019,M09,Coastal Mechanical Supply,91000,15000,24,,0,2027-01-15
+B020,M09,Summit Air Systems,89500,18000,28,Startup and commissioning,22000,2027-01-15
+B021,M10,Metro Sheet Metal,6.20,8500,6,,0,2026-10-31
+B022,M10,Empire Duct Works,6.45,6000,5,,0,2026-10-31
+B023,M11,PowerGrid Switchgear,388000,9500,30,,0,2027-01-31
+B024,M11,Volt Electrical Distribution,402000,8000,26,,0,2027-01-31
+B025,M11,Northstar Electric Supply,431000,7500,20,,0,2027-01-31
+B026,M12,Brightline Lighting,295,11000,12,,0,2027-02-15
+B027,M12,LumaWorks,282,14500,14,Emergency battery packs,26000,2027-02-15
+B028,M12,Northstar Electric Supply,318,6000,10,,0,2027-02-15
+B029,M13,Vertex Elevator,179000,0,26,,0,2027-01-15
+B030,M13,LiftCo Elevators,172000,0,34,,0,2027-01-15
+B031,M13,Ascent Vertical,191000,0,30,,0,2027-01-15

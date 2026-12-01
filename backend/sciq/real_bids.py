@@ -1,9 +1,14 @@
-"""Analysis of real 2025 Oregon DOT bid results.
+"""Analysis of real state DOT bid results.
 
-Source: ODOT "2025 BID DATA" workbook (Bid Item Prices page), converted to
-data/odot_2025_bid_items.csv by clean_odot.py. Each row is one bidder's price
-for one bid item on one contract. Bidder names are not published in this file,
-so bidders are identified by ODOT's vendor ranking ("Rank 1", "Rank 2", ...).
+Sources:
+- Oregon DOT "2025 BID DATA" workbook (Bid Item Prices page), converted to
+  data/odot_2025_bid_items.csv by clean_odot.py. Bidder names are not
+  published, so bidders are identified by ODOT's vendor ranking ("Rank 1", ...).
+- New York State DOT bid tabulation PDFs (July-Oct 2026 lettings), converted to
+  data/nysdot_2026_bid_items.csv by clean_nysdot.py. These name every bidder,
+  so the `bidder_name` column is used as the bidder label.
+
+Each row is one bidder's price for one bid item on one contract.
 """
 from __future__ import annotations
 
@@ -11,7 +16,10 @@ from pathlib import Path
 
 import pandas as pd
 
-ODOT_CSV = Path(__file__).resolve().parents[2] / "data" / "odot_2025_bid_items.csv"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+ODOT_CSV = DATA_DIR / "odot_2025_bid_items.csv"
+NYSDOT_CSV = DATA_DIR / "nysdot_2026_bid_items.csv"
+DOT_CSVS = {"OR": ODOT_CSV, "NY": NYSDOT_CSV}
 COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item_no",
            "item_description", "units", "quantity", "unit_price", "extended_amount",
            "vendor_ranking"]
@@ -36,7 +44,14 @@ def prepare(df: pd.DataFrame, include_unranked: bool = False) -> pd.DataFrame:
         df = df[df["vendor_ranking"].notna()].copy()
     df["bidder"] = df["vendor_ranking"].map(
         lambda r: "Unranked" if pd.isna(r) else f"Rank {int(r)}")
-    df["item"] = df["item_description"].str.title() + " (" + df["units"] + ")"
+    if "bidder_name" in df.columns:
+        df["bidder"] = df["bidder_name"].where(df["bidder_name"].notna(), df["bidder"])
+    # NYSDOT's spread report prints no descriptions and only some units, so
+    # fall back to the item number and leave out a missing unit.
+    desc = df["item_description"].astype(object).where(df["item_description"].notna())
+    desc = desc.fillna("Item " + df["item_no"].astype(str)).str.title()
+    units = df["units"].astype(object).where(df["units"].notna())
+    df["item"] = desc + (" (" + units + ")").fillna("")
     # The same item can appear on several lines of one contract (different
     # sections of the job). Number those lines so they stay separate rows;
     # sorting by quantity lines them up across bidders.
@@ -71,18 +86,17 @@ def contract_summary(df: pd.DataFrame) -> pd.DataFrame:
                  bid_items=("item_no", "nunique"))
             .reset_index())
 
-    def per_contract(g):
-        totals = g.sort_values("total")["total"].tolist()
-        rank1 = g.loc[g["vendor_ranking"] == 1, "position"]
-        return pd.Series({
-            "bidders": len(g),
-            "low_total": totals[0],
-            "second_total": totals[1] if len(totals) > 1 else float("nan"),
-            "high_total": totals[-1],
-            "rank1_is_lowest_listed": bool((rank1 == 1).any()) if len(rank1) else False,
-        })
-
-    s = t.groupby("contract_no").apply(per_contract, include_groups=False).reset_index()
+    by_total = t.sort_values(["contract_no", "total"], kind="stable")
+    second = by_total[by_total.groupby("contract_no").cumcount() == 1].set_index("contract_no")["total"]
+    rank1_lowest = ((t["vendor_ranking"] == 1) & (t["position"] == 1)).fillna(False).astype(bool)
+    g = t.groupby("contract_no")
+    s = pd.DataFrame({
+        "bidders": g.size(),
+        "low_total": g["total"].min(),
+        "second_total": second,           # NaN when there's only one bidder
+        "high_total": g["total"].max(),
+        "rank1_is_lowest_listed": rank1_lowest.groupby(t["contract_no"]).any(),
+    }).rename_axis("contract_no").reset_index()
     s["gap_to_second_pct"] = s["second_total"] / s["low_total"] - 1
     s["high_over_low_pct"] = s["high_total"] / s["low_total"] - 1
     return info.merge(s, on="contract_no").sort_values("bid_date").reset_index(drop=True)
@@ -153,6 +167,55 @@ def common_items(df: pd.DataFrame, min_contracts: int = 15) -> pd.DataFrame:
               median_unit_price=("unit_price", "median"))
          .reset_index())
     return g[g["contracts"] >= min_contracts].sort_values("contracts", ascending=False)
+
+
+def contractor_stats(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per named contractor: how often they bid and won, and by how much they lost.
+
+    A contractor wins a contract when theirs is the lowest total. `won_value`
+    is the sum of their winning (low) bids. `median_over_low_when_lost` is the
+    median of how far above the low bid they were on the contracts they lost
+    (NaN if they never lost). Needs bidder names, so it works for New York
+    but not Oregon.
+    """
+    if "bidder_name" not in df.columns or df["bidder_name"].isna().all():
+        raise ValueError("Contractor stats need bidder names, which this data doesn't have")
+    t = bidder_totals(df[df["bidder_name"].notna()])
+    t["won"] = t["position"] == 1
+    lost_over = t["over_low_pct"].where(~t["won"])
+    out = (t.assign(won_value=t["total"].where(t["won"], 0.0), lost_over=lost_over)
+           .groupby("bidder")
+           .agg(contracts_bid=("contract_no", "nunique"), contracts_won=("won", "sum"),
+                won_value=("won_value", "sum"), median_over_low_when_lost=("lost_over", "median"))
+           .reset_index().rename(columns={"bidder": "contractor"}))
+    out["contracts_won"] = out["contracts_won"].astype(int)
+    out["win_rate"] = out["contracts_won"] / out["contracts_bid"]
+    cols = ["contractor", "contracts_bid", "contracts_won", "win_rate", "won_value",
+            "median_over_low_when_lost"]
+    return (out[cols].sort_values(["contracts_won", "won_value", "contracts_bid", "contractor"],
+                                  ascending=[False, False, False, True])
+            .reset_index(drop=True))
+
+
+def price_check(df: pd.DataFrame, item_no: str) -> dict | None:
+    """Every bid's unit price for one pay item across all contracts: low, median, high.
+
+    Also the median of the winning (low-bidder) prices. None if no contract used the item.
+    """
+    i = df[df["item_no"] == item_no]
+    if i.empty:
+        return None
+    winners = bidder_totals(df[df["contract_no"].isin(i["contract_no"].unique())])
+    winners = winners[winners["position"] == 1][["contract_no", "bidder"]]
+    won = i.merge(winners, on=["contract_no", "bidder"])["unit_price"]
+    return {
+        "item_no": item_no, "item": i["item"].iloc[0],
+        "contracts": int(i["contract_no"].nunique()), "bids": int(len(i)),
+        "low": float(i["unit_price"].min()), "median": float(i["unit_price"].median()),
+        "high": float(i["unit_price"].max()),
+        "median_winning": float(won.median()) if len(won) else None,
+        "first_bid": i["bid_date"].min(), "last_bid": i["bid_date"].max(),
+    }
 
 
 def headline(df: pd.DataFrame, summary: pd.DataFrame) -> dict:

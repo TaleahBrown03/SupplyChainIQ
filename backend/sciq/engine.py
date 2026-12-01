@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -32,6 +33,9 @@ DATE_COLUMNS = {
     "bids": ["valid_until"],
     "purchase_orders": ["order_date", "promised_date", "received_date"],
 }
+
+# Read as text so codes like "03" and pay items like "606.10" keep their digits.
+CSV_DTYPES = {"csi_division": str, "pay_item": str}
 
 STATUSES = ["Not bid", "Bidding", "Awarded", "Ordered", "Delivered"]
 ORDERED_STATUSES = {"Ordered", "Delivered"}
@@ -60,7 +64,7 @@ def load_data(data_dir: Path | str = DATA_DIR) -> dict[str, pd.DataFrame]:
         path = data_dir / f"{name}.csv"
         if not path.exists():
             raise DataError(f"Missing file: {path.name}")
-        df = pd.read_csv(path, dtype={"csi_division": str})
+        df = pd.read_csv(path, dtype=CSV_DTYPES)
         frames[name] = df
     return validate(frames)
 
@@ -136,6 +140,25 @@ def validate(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     return out
 
 
+# ---------------------------------------------------------------- helpers
+
+def _select(conditions, choices, default, index) -> pd.Series:
+    """np.select as a string Series: the first true condition picks the choice."""
+    if len(index) == 0:
+        # Matches what the row-by-row .apply gave for an empty table.
+        return pd.Series(index=index, dtype="float64")
+    conds = [np.asarray(pd.Series(c, index=index).fillna(False), dtype=bool) for c in conditions]
+    picks = [np.asarray(pd.Series(c, index=index), dtype=object) if isinstance(c, pd.Series)
+             else c for c in choices]
+    default = np.asarray(default, dtype=object) if isinstance(default, pd.Series) else default
+    return pd.Series(np.select(conds, picks, default=default), index=index, dtype="str")
+
+
+def _all_nat_as_seconds(dates: pd.Series) -> pd.Series:
+    """An all-empty date column is datetime64[s], as the row-built table gave."""
+    return dates.astype("datetime64[s]") if dates.isna().all() else dates
+
+
 # ---------------------------------------------------------------- bid leveling
 
 def level_bids(materials: pd.DataFrame, bids: pd.DataFrame, s: Settings) -> pd.DataFrame:
@@ -166,17 +189,12 @@ def level_bids(materials: pd.DataFrame, bids: pd.DataFrame, s: Settings) -> pd.D
     status = df["material_id"].map(materials.set_index("material_id")["status"])
     df["open"] = ~status.isin(ORDERED_STATUSES)
 
-    def reason(r):
-        if not r.open:
-            return "Already ordered"
-        problems = []
-        if not r.bid_valid:
-            problems.append("bid expired")
-        if not r.meets_schedule:
-            problems.append("lead time misses need-by date")
-        return "; ".join(problems) if problems else "Qualified"
-
-    df["note"] = df.apply(reason, axis=1)
+    expired, slow = ~df["bid_valid"], ~df["meets_schedule"]
+    df["note"] = _select(
+        [~df["open"], expired & slow, expired, slow],
+        ["Already ordered", "bid expired; lead time misses need-by date", "bid expired",
+         "lead time misses need-by date"],
+        "Qualified", df.index)
     df["rank"] = (
         df[df["qualified"] & df["open"]]
         .groupby("material_id")["leveled_total"]
@@ -213,16 +231,11 @@ def recommendations(leveled: pd.DataFrame, materials: pd.DataFrame) -> pd.DataFr
     out[["bids", "qualified_bids"]] = out[["bids", "qualified_bids"]].fillna(0).astype(int)
     out["premium_over_lowest"] = out["leveled_total"] - out["lowest_total"]
 
-    def action(r):
-        if r.bids == 0:
-            return "Send out for bids"
-        if r.qualified_bids == 0:
-            return "No bid meets schedule: expedite fastest bid or resequence work"
-        if r.leveled_total > r.lowest_total:
-            return "Award to faster bidder (lowest bid misses schedule or expired)"
-        return "Award to lowest qualified bidder"
-
-    out["action"] = out.apply(action, axis=1)
+    out["action"] = _select(
+        [out["bids"] == 0, out["qualified_bids"] == 0, out["leveled_total"] > out["lowest_total"]],
+        ["Send out for bids", "No bid meets schedule: expedite fastest bid or resequence work",
+         "Award to faster bidder (lowest bid misses schedule or expired)"],
+        "Award to lowest qualified bidder", out.index)
     return out
 
 
@@ -237,56 +250,50 @@ def material_schedule(materials: pd.DataFrame, leveled: pd.DataFrame,
     bid if none qualifies. Ordered materials are checked against the date the
     supplier promised.
     """
-    rows = []
-    for _, m in materials.iterrows():
-        mb = leveled[leveled["material_id"] == m.material_id]
-        po = pos[pos["material_id"] == m.material_id]
-        buffer = pd.Timedelta(weeks=s.buffer_weeks)
-        row = {
-            "material_id": m.material_id, "package": m.package,
-            "description": m.description, "status": m.status,
-            "need_by_date": m.need_by_date, "lead_time_weeks": None,
-            "order_by_date": pd.NaT, "expected_delivery": pd.NaT,
-        }
-        if m.status in ORDERED_STATUSES and not po.empty:
-            p = po.iloc[0]
-            delivered = p.received_date if pd.notna(p.received_date) else p.promised_date
-            row["expected_delivery"] = delivered
-            if pd.notna(p.received_date):
-                risk = "Delivered"
-            elif p.promised_date < s.as_of:
-                risk = "PO past promised date"
-            elif delivered > m.need_by_date:
-                risk = "Promised after need-by date"
-            elif delivered > m.need_by_date - buffer:
-                risk = "Ordered, inside buffer"
-            else:
-                risk = "Ordered, on track"
-        elif mb.empty:
-            risk = "Needs bids"
-        else:
-            pick = mb[mb["recommended"]]
-            if pick.empty:
-                pick = mb.sort_values("lead_time_weeks").head(1)
-            lead = int(pick["lead_time_weeks"].iloc[0])
-            order_by = m.need_by_date - pd.Timedelta(weeks=lead) - buffer
-            row["lead_time_weeks"] = lead
-            row["order_by_date"] = order_by
-            row["expected_delivery"] = s.as_of + pd.Timedelta(weeks=lead)
-            if order_by < s.as_of:
-                risk = "Past order-by date"
-            elif order_by <= s.as_of + pd.Timedelta(days=s.warning_days):
-                risk = "Order soon"
-            else:
-                risk = "On track"
-        row["risk"] = risk
-        row["days_to_order_by"] = (
-            (row["order_by_date"] - s.as_of).days if pd.notna(row["order_by_date"]) else None
-        )
-        rows.append(row)
-    out = pd.DataFrame(rows)
-    out["lead_time_weeks"] = out["lead_time_weeks"].astype("Int64")
-    out["days_to_order_by"] = out["days_to_order_by"].astype("Int64")
+    m = materials
+    buffer = pd.Timedelta(weeks=s.buffer_weeks)
+    need = m["need_by_date"]
+
+    # Ordered materials: checked against the PO (one per material; the first if not).
+    po = pos.drop_duplicates("material_id").set_index("material_id")
+    def from_po(col):  # reindex (not map) keeps the datetime dtype when there are no POs
+        return pd.Series(po[col].reindex(m["material_id"]).to_numpy(), index=m.index)
+    received, promised = from_po("received_date"), from_po("promised_date")
+    ordered = m["status"].isin(ORDERED_STATUSES) & m["material_id"].isin(po.index)
+    delivered = received.where(received.notna(), promised)
+
+    # Open materials: lead time of the recommended bid, else the fastest bid.
+    rec_lead = leveled[leveled["recommended"]].groupby("material_id")["lead_time_weeks"].first()
+    fast_lead = leveled.groupby("material_id")["lead_time_weeks"].min()
+    lead = m["material_id"].map(rec_lead).fillna(m["material_id"].map(fast_lead))
+    has_bids = ~ordered & lead.notna()
+    lead = lead.where(has_bids)
+    lead_td = pd.to_timedelta(lead * 7, unit="D")
+    order_by = (need - lead_td - buffer).where(has_bids)
+
+    risk = _select(
+        [ordered & received.notna(),
+         ordered & (promised < s.as_of),
+         ordered & (delivered > need),
+         ordered & (delivered > need - buffer),
+         ordered,
+         ~has_bids,
+         order_by < s.as_of,
+         order_by <= s.as_of + pd.Timedelta(days=s.warning_days)],
+        ["Delivered", "PO past promised date", "Promised after need-by date",
+         "Ordered, inside buffer", "Ordered, on track", "Needs bids", "Past order-by date",
+         "Order soon"],
+        "On track", m.index)
+
+    out = pd.DataFrame({
+        "material_id": m["material_id"], "package": m["package"],
+        "description": m["description"], "status": m["status"], "need_by_date": need,
+        "lead_time_weeks": lead.astype("Int64"),
+        "order_by_date": _all_nat_as_seconds(order_by),
+        "expected_delivery": _all_nat_as_seconds(delivered.where(ordered, s.as_of + lead_td)),
+        "risk": risk,
+        "days_to_order_by": (order_by - s.as_of).dt.days.astype("Int64"),
+    }).reset_index(drop=True)
     order = {"Past order-by date": 0, "Promised after need-by date": 1, "PO past promised date": 1,
              "Order soon": 2,
              "Needs bids": 3, "Ordered, inside buffer": 4, "On track": 5,
@@ -309,12 +316,11 @@ def po_status(pos: pd.DataFrame, materials: pd.DataFrame, s: Settings) -> pd.Dat
     df.loc[~received & (df["promised_date"] >= s.as_of), "days_late"] = 0
     df["on_time"] = df["days_late"] == 0
 
-    def label(r):
-        if r.state == "Received":
-            return "Received on time" if r.on_time else f"Received {r.days_late} days late"
-        return "Open, on time" if r.on_time else f"Open, {r.days_late} days past promise"
-
-    df["po_status"] = df.apply(label, axis=1)
+    days = df["days_late"].astype(str)
+    df["po_status"] = _select(
+        [received & df["on_time"], received, df["on_time"]],
+        ["Received on time", "Received " + days + " days late", "Open, on time"],
+        "Open, " + days + " days past promise", df.index)
     return df
 
 
@@ -426,6 +432,7 @@ def bid_comparison(leveled: pd.DataFrame, recs: pd.DataFrame, materials: pd.Data
         "material_id": material_id, "package": m["package"], "description": m["description"],
         "unit": m["unit"], "quantity": float(m["quantity"]), "status": m["status"],
         "budget": budget, "need_by_date": m["need_by_date"], "latest_safe_delivery": latest_ok,
+        "pay_item": m["pay_item"] if "pay_item" in m.index and pd.notna(m["pay_item"]) else None,
     }
     out = {"material": material, "bids": bids, "recommended_bid_id": None,
            "action": action, "reasons": []}

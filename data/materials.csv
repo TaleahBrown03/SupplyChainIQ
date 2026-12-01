@@ -1,14 +1,19 @@
-material_id,package,csi_division,description,unit,quantity,budget_unit_cost,need_by_date,status
-M01,Concrete,03,Ready-mix concrete 4000 PSI,CY,3200,165,2026-12-15,Ordered
-M02,Concrete,03,Rebar #4-#8 grade 60,TON,410,1350,2026-12-10,Delivered
-M03,Metals,05,Structural steel W-shapes,TON,620,4100,2027-02-15,Ordered
-M04,Metals,05,Composite metal deck,SF,98000,4.10,2027-03-15,Bidding
-M05,Openings,08,Unitized curtain wall system,SF,42000,95,2027-06-01,Bidding
-M06,Openings,08,Hollow metal doors and frames,EA,240,780,2027-07-15,Bidding
-M07,Finishes,09,Drywall and metal studs,SF,310000,3.25,2027-08-01,Not bid
-M08,Plumbing,22,Plumbing fixtures and trim,EA,380,640,2027-07-01,Bidding
-M09,HVAC,23,Rooftop units 25-ton,EA,6,98000,2027-05-01,Bidding
-M10,HVAC,23,Galvanized ductwork,LB,85000,6.50,2027-04-15,Ordered
-M11,Electrical,26,Main switchgear 4000A,EA,1,410000,2027-05-01,Bidding
-M12,Electrical,26,LED light fixtures,EA,1450,310,2027-07-15,Bidding
-M13,Conveying,14,Passenger elevators,EA,3,185000,2027-06-15,Bidding
+material_id,package,csi_division,description,unit,quantity,budget_unit_cost,need_by_date,status,pay_item
+M01,Earthwork,31,"Bedding material, type 1",CY,572.0,155.0,2026-12-07,Delivered,620.0801
+M02,Drainage,33,"Precast concrete box culvert (fill height 24 in or greater) 9 foot span, 5 foot rise",LF,93.0,2500.0,2027-01-11,Ordered,603.64090515
+M03,Drainage,33,"Precast concrete box culvert (fill height 24 in or greater) 16 foot span, 8 foot rise",LF,100.0,4300.0,2027-03-01,Bidding,603.64160815
+M04,Drainage,33,"Precast concrete box culvert, 8 foot span, 4 foot rise",LF,82.0,2200.0,2027-03-22,Bidding,603.63080415
+M05,Drainage,33,Precast concrete wingwall units for box culverts,SY,55.0,1500.0,2027-04-12,Bidding,603.67000001
+M06,Earthwork,31,Select granular fill,CY,3211.0,86.0,2027-01-04,Bidding,203.07
+M07,Earthwork,31,Stone filling (heavy),CY,1215.0,188.0,2027-01-18,Ordered,620.05
+M08,Concrete,03,"Footing Concrete, Performance",CY,650.0,1278.0,2027-04-19,Bidding,555.0011
+M09,Metals,05,Uncoated bar reinforcement for concrete structures,LB,56348.0,3.25,2027-04-12,Ordered,556.0201
+M10,Metals,05,Epoxy-coated bar reinforcement for structures,LB,11048.0,4.4,2027-05-03,Bidding,556.0202
+M11,Concrete,03,"Concrete for Structures, Performance",CY,276.0,2716.0,2027-05-10,Bidding,555.0021
+M12,Metals,05,Transition bridge railing,LF,320.0,300.0,2027-06-07,Bidding,568.70
+M13,Metals,05,Steel bridge railing (four rail),LF,105.0,395.0,2027-06-07,Bidding,568.51
+M14,Paving,32,"Subbase course, type 2",CY,1723.0,164.6,2027-06-14,Bidding,304.12
+M15,Paving,32,"37.5 F9 Base Course Asphalt, 80 Series Compaction",TON,953.0,195.5,2027-07-12,Bidding,404.3789
+M16,Paving,32,"19 F9 Binder Course Asphalt, 80 Series Compaction",TON,578.0,275.5,2027-07-26,Bidding,404.1989
+M17,Paving,32,"9.5 F3 Top Course Asphalt, 80 Series Compaction",TON,690.0,230.0,2027-08-16,Bidding,404.0983
+M18,Safety,34,Box beam guide railing,LF,1464.0,63.48,2027-08-30,Bidding,606.10
