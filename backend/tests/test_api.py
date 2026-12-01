@@ -190,3 +190,30 @@ def test_old_database_gets_state_columns(tmp_path):
     assert db.odot_counts(eng) == {"NY": 0, "OR": 1}
     assert db.load_odot(eng, "OR")["bidder"].tolist() == ["Rank 1"]
     assert db.load_odot(eng, "NY") is None
+
+
+def test_contract_results_are_cached_per_state_and_cleared(client):
+    if not rb.NYSDOT_CSV.exists():
+        pytest.skip("NYSDOT data not present")
+    st = api.store
+    st.invalidate()
+    first = client.get("/api/odot/contracts/D265824").json()
+    assert client.get("/api/odot/contracts/D265824").json() == first
+    info = st.odot_contract.cache_info()
+    assert (info.hits, info.currsize) == (1, 1)
+    st.invalidate()
+    assert st.odot_contract.cache_info().currsize == 0
+    assert client.get("/api/odot/contracts/D265824").json() == first
+
+
+def test_large_responses_are_gzipped(client):
+    r = client.get("/api/odot/summary", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+    small = client.get("/api/odot/contracts/NOPE", headers={"Accept-Encoding": "gzip"})
+    assert small.status_code == 404 and "content-encoding" not in small.headers  # under 1,000 bytes
+
+
+def test_meta_flags_come_from_row_counts(client):
+    m = client.get("/api/meta").json()
+    assert m["has_odot"] == (m["tables"]["odot_bid_items"] > 0)
+    assert m["has_ppi"] == (m["tables"]["ppi_observations"] > 0)

@@ -16,6 +16,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -83,6 +84,7 @@ class Store:
             self.project.cache_clear()
             self.results.cache_clear()
             self.odot.cache_clear()
+            self.odot_contract.cache_clear()
             self.ppi.cache_clear()
 
     @lru_cache(maxsize=1)
@@ -112,12 +114,18 @@ class Store:
                 "items": rb.common_items(df, min_contracts=8),
                 "contractors": rb.contractor_stats(df) if "bidder_name" in df else None}
 
+    @lru_cache(maxsize=256)
+    def odot_contract(self, state: str, contract_no: str) -> dict:
+        """One contract's leveling, ready for JSON. Raises KeyError if there's no such contract."""
+        return contract_detail(self.odot(state), contract_no)
+
     @lru_cache(maxsize=1)
     def ppi(self):
         return db.load_ppi(self.engine)
 
 
 app = FastAPI(title="SupplyChainIQ API", version="2.0")
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 store: Store | None = None
 
 
@@ -156,10 +164,11 @@ def with_level(schedule: pd.DataFrame) -> pd.DataFrame:
 
 @app.get("/api/meta")
 def meta(st: Store = Depends(get_store)):
+    tables = db.counts(st.engine)
     return {"default_as_of": DEFAULT_AS_OF.isoformat(), "default_buffer_weeks": 2,
             "default_warning_days": 14, "risk_levels": RISK_LEVEL,
-            "tables": db.counts(st.engine), "has_odot": st.odot("NY") is not None or st.odot("OR") is not None,
-            "has_ppi": st.ppi() is not None}
+            "tables": tables, "has_odot": tables["odot_bid_items"] > 0,
+            "has_ppi": tables["ppi_observations"] > 0}
 
 
 @app.get("/api/dashboard")
@@ -300,13 +309,11 @@ def odot_summary(state: State = STATE_QUERY, st: Store = Depends(get_store)):
     return jsonable({"state": state, "headline": o["headline"], "contracts": o["summary"]})
 
 
-@app.get("/api/odot/contracts/{contract_no}")
-def odot_contract(contract_no: str, state: State = STATE_QUERY, st: Store = Depends(get_store)):
-    o = odot_or_404(st, state)
+def contract_detail(o: dict, contract_no: str) -> dict:
     df = o["df"]
     one = df[df["contract_no"] == contract_no]
     if one.empty:
-        raise HTTPException(404, f"No contract {contract_no}")
+        raise KeyError(contract_no)
     totals = rb.bidder_totals(one)
     sheet = rb.leveling_sheet(df, contract_no)
     order = totals["bidder"].tolist()
@@ -325,6 +332,15 @@ def odot_contract(contract_no: str, state: State = STATE_QUERY, st: Store = Depe
     info = o["summary"][o["summary"]["contract_no"] == contract_no].iloc[0].to_dict()
     return jsonable({"contract": info, "bidders": order, "totals": totals, "lines": lines,
                      "drivers": drivers, "flagged": sum(x["outlier_bid"] for x in lines)})
+
+
+@app.get("/api/odot/contracts/{contract_no}")
+def odot_contract(contract_no: str, state: State = STATE_QUERY, st: Store = Depends(get_store)):
+    odot_or_404(st, state)
+    try:
+        return st.odot_contract(state, contract_no)
+    except KeyError:
+        raise HTTPException(404, f"No contract {contract_no}")
 
 
 @app.get("/api/odot/contractors")

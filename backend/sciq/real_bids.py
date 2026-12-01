@@ -86,18 +86,17 @@ def contract_summary(df: pd.DataFrame) -> pd.DataFrame:
                  bid_items=("item_no", "nunique"))
             .reset_index())
 
-    def per_contract(g):
-        totals = g.sort_values("total")["total"].tolist()
-        rank1 = g.loc[g["vendor_ranking"] == 1, "position"]
-        return pd.Series({
-            "bidders": len(g),
-            "low_total": totals[0],
-            "second_total": totals[1] if len(totals) > 1 else float("nan"),
-            "high_total": totals[-1],
-            "rank1_is_lowest_listed": bool((rank1 == 1).any()) if len(rank1) else False,
-        })
-
-    s = t.groupby("contract_no").apply(per_contract, include_groups=False).reset_index()
+    by_total = t.sort_values(["contract_no", "total"], kind="stable")
+    second = by_total[by_total.groupby("contract_no").cumcount() == 1].set_index("contract_no")["total"]
+    rank1_lowest = ((t["vendor_ranking"] == 1) & (t["position"] == 1)).fillna(False).astype(bool)
+    g = t.groupby("contract_no")
+    s = pd.DataFrame({
+        "bidders": g.size(),
+        "low_total": g["total"].min(),
+        "second_total": second,           # NaN when there's only one bidder
+        "high_total": g["total"].max(),
+        "rank1_is_lowest_listed": rank1_lowest.groupby(t["contract_no"]).any(),
+    }).rename_axis("contract_no").reset_index()
     s["gap_to_second_pct"] = s["second_total"] / s["low_total"] - 1
     s["high_over_low_pct"] = s["high_total"] / s["low_total"] - 1
     return info.merge(s, on="contract_no").sort_values("bid_date").reset_index(drop=True)
