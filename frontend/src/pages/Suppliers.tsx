@@ -74,7 +74,7 @@ export function SuppliersPage() {
                   );
                 }} />
                 <Scatter data={points} fill={CHART.blue} fillOpacity={0.75} stroke={CHART.navy}
-                  onClick={(p: any) => setSelected(p.supplier)} className="cursor-pointer" />
+                  onClick={(p: { supplier: string }) => setSelected(p.supplier)} className="cursor-pointer" />
               </ScatterChart>
             </ResponsiveContainer>
           </CardContent>

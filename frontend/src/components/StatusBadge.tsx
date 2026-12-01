@@ -15,9 +15,3 @@ export function StatusBadge({ level, children, className }: { level: Level; chil
     </Badge>
   );
 }
-
-/** Map a PO status string to a level. */
-export function poLevel(po: { state: string; on_time: boolean }): Level {
-  if (po.state === "Received") return po.on_time ? "done" : "warning";
-  return po.on_time ? "ok" : "critical";
-}

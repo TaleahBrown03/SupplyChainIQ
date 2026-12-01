@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { AlertTriangle, FileSpreadsheet, Gavel, Landmark, Percent, Users } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
@@ -281,14 +281,14 @@ function Contractors({ state }: { state: DotState }) {
 
 function BenchmarkView({ state }: { state: DotState }) {
   const items = useOdotItems(state);
-  const [key, setKey] = useState<string>();
-  const list = items.data ?? [];
-  useEffect(() => {
-    if (!key && list.length) {
-      const preferred = list.find((i) => i.item_no === "0640-0100000M") ?? list[0];
-      setKey(`${preferred.item_no}|${preferred.item}`);
-    }
-  }, [key, list]);
+  const [chosen, setKey] = useState<string>();
+  const list = useMemo(() => items.data ?? [], [items.data]);
+  // Until the user picks one, show a common item (asphalt for Oregon, else the first).
+  const key = useMemo(() => {
+    if (chosen || !list.length) return chosen;
+    const preferred = list.find((i) => i.item_no === "0640-0100000M") ?? list[0];
+    return `${preferred.item_no}|${preferred.item}`;
+  }, [chosen, list]);
   const item = list.find((i) => `${i.item_no}|${i.item}` === key);
   const bench = useBenchmark(state, item);
 
