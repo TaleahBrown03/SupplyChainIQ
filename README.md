@@ -1,48 +1,122 @@
 # SupplyChainIQ
 Procurement & Project Materials Intelligence Platform
 
-SupplyChainIQ is a procurement app (React frontend, Python + FastAPI backend, PostgreSQL) that helps a construction project team buy the right materials,
-from the right supplier, early enough to keep the job on schedule. It compares supplier bids on an equal
-basis, works backward from the date each material is needed on site to the latest safe order date, tracks
+SupplyChainIQ helps a construction project team buy the right materials, from the right supplier, early
+enough to keep the job on schedule. It compares supplier bids on an equal basis, recommends a supplier and
+explains why, works backward from each material's need-by date to the latest safe order date, tracks
 purchase orders, and compares projected cost with budget by trade package.
+
+**React** · **TypeScript** · **Tailwind CSS** · **shadcn/ui** · **Recharts** · **TanStack Table** ·
+**Python** · **FastAPI** · **PostgreSQL** · **pytest**
+
+![Bid comparison: recommended supplier and why](docs/screenshots/bid-comparison.png)
 
 It uses two kinds of data:
 - **Real public data:** every ranked bid on Oregon DOT's 2025 highway and bridge contracts (59 contracts,
-  23,429 bid lines) and the U.S. Bureau of Labor Statistics Producer Price Index for construction materials,
-  steel, and ready-mix concrete.
+  23,429 bid lines) and the U.S. Bureau of Labor Statistics Producer Price Index for construction
+  materials, steel, and ready-mix concrete.
 - **A fictional sample project** (13 materials across concrete, steel, openings, finishes, MEP, and
   elevators) for the parts that need private company data: supplier lead times, quotes, and purchase
-  orders. Supplier names and prices there are made up. The app can analyze your own CSV files with the
-  same columns.
+  orders. Supplier names and prices there are made up. You can load your own project from CSV files.
 
-## What it does
-- **Bid leveling:** puts every bid on the same basis (unit price × quantity + freight + an allowance for any
-  scope the supplier excluded), flags expired bids and bids whose lead time misses the schedule, and
-  recommends the lowest qualified bid
-- **Purchase recommendations:** one action per open material: award to the lowest qualified bidder, award to
-  a faster bidder when the cheapest one can't make the date, expedite, or send out for bids
-- **Order-by schedule:** order-by date = need-by date − lead time − delivery buffer, with each material marked
-  *Past order-by date*, *Order soon*, *Needs bids*, or *On track*
-- **Purchase order tracker:** open and received POs, days past the promised date, committed spend
-- **Budget by package:** budget vs committed POs plus forecast from recommended bids
-- **Supplier scorecard:** bids submitted, average price vs budget, lead times, recommendations won, and
-  on-time delivery on POs
-- **Action list:** the items that need attention first, in plain language
-- **Real ODOT bids:** level any of Oregon DOT's 2025 contracts bidder by bidder, see which items decided who
-  came in lowest, flag bids far above or below the median, and benchmark unit prices for common items
-  (aggregate base, asphalt, concrete curbs, storm pipe) across the year
-- **Price trends:** monthly PPI for construction materials, steel, and ready-mix concrete, plus an estimate
-  of what it costs to wait before ordering, using each package's last-12-month price change
+## Contents
+- [Screens](#screens)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [How it works](#how-it-works)
+- [Sample results](#sample-results-as-of-dec-1-2026-2-week-buffer)
+- [What the real data shows](#what-the-real-data-shows)
+- [API](#api)
+- [Data](#data)
+- [Project structure](#project-structure)
+- [Testing](#testing)
+- [Limitations and next steps](#limitations)
+
+## Screens
+| Screen | What it shows |
+|---|---|
+| **Overview** | KPI cards, late and at-risk materials in priority order, projected variance by package, and one purchase recommendation per open material |
+| **Bid comparison** | Pick a trade package and compare supplier bids side by side: unit price, freight, excluded scope and the allowance to cover it, evaluated total, lead time, and bid validity. Shows the recommended supplier with plain-language reasons, and a chart of what makes up each total |
+| **Order-by schedule** | Order-by date for every material, with status indicators (*Past order-by date*, *Order soon*, *Needs bids*, *On track*) and filters |
+| **Purchase orders** | Open and received POs, days past the promised date, and committed spend |
+| **Budget** | Budget vs committed POs plus forecast from recommended bids, by package |
+| **Suppliers** | Scorecard (price vs budget, lead times, recommendations won, on-time delivery), a price-vs-speed chart, and a detail panel per supplier |
+| **ODOT bid results** | Level any of Oregon DOT's 2025 contracts bidder by bidder, see which items decided who came in lowest, flag bids far above or below the median, and benchmark unit prices across the year |
+| **Price trends** | Monthly PPI for construction materials, steel, and ready-mix concrete, and the estimated cost of waiting to buy |
+| **Project data** | Import your own project from three CSV files (checked before anything is saved) or restore the sample |
+
+The as-of date, delivery buffer, and warning window can be changed in the bar at the top of every screen;
+every number updates to match.
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/overview.png" alt="Overview" /></td>
+    <td><img src="docs/screenshots/odot-bids.png" alt="ODOT bid results" /></td>
+  </tr>
+  <tr>
+    <td align="center">Overview</td>
+    <td align="center">ODOT bid results</td>
+  </tr>
+</table>
+
+## Quick start
+You need Python 3.10+, Node 20+, and Docker (for PostgreSQL). GitHub Codespaces has all three.
+
+**Terminal 1: database and API**
+```bash
+docker compose up -d db              # PostgreSQL on :5432
+cd backend
+pip install -r requirements.txt
+python -m sciq.seed                  # create the tables and load the CSVs in data/
+python -m uvicorn sciq.api:app --reload   # API on :8000
+```
+
+**Terminal 2: frontend**
+```bash
+cd frontend
+npm install
+npm run dev                          # app on :5173 (sends /api requests to :8000)
+```
+
+Open http://localhost:5173. In Codespaces, open the forwarded link for port **5173** from the Ports tab.
+
+- **One process instead of two:** run `npm run build` in `frontend/`, and FastAPI serves the built app at
+  http://localhost:8000.
+- **API docs:** http://localhost:8000/docs (generated by FastAPI).
+- **Database:** the connection defaults to `postgresql+psycopg://sciq:sciq@localhost:5432/sciq`, matching
+  `docker-compose.yml`. Set `DATABASE_URL` to use another database.
+- **Virtual environment (optional):** `python -m venv .venv && source .venv/bin/activate` in `backend/`
+  before installing (Windows: `.venv\Scripts\activate`).
+
+## Architecture
+```mermaid
+flowchart LR
+    UI["React app<br/>Tailwind · shadcn/ui<br/>Recharts · TanStack"] -- "JSON over /api" --> API["FastAPI<br/>backend/sciq/api.py"]
+    API --> Rules["Procurement rules (pandas)<br/>engine.py · real_bids.py · price_trends.py"]
+    API <--> DB[("PostgreSQL<br/>materials · bids · purchase_orders<br/>odot_bid_items · ppi_observations")]
+    CSV["CSV files in data/"] -- "python -m sciq.seed" --> DB
+```
+
+- **All procurement rules live in Python.** The API loads data from PostgreSQL, calls the rule functions,
+  and returns JSON. The React app only displays results, so the numbers on screen and the numbers the tests
+  check come from the same code.
+- **Results are cached** per combination of settings and cleared when new project data is imported.
+- **The database schema** has typed columns, primary keys, and foreign keys (a bid or PO must point to a real
+  material). Imports are all-or-nothing: if any check fails, the current data is kept.
 
 ## How it works
-**Leveled total.** Bids rarely include the same things. A low unit price can hide high freight or excluded
-scope. Each bid's leveled total is `unit price × quantity + freight + exclusion allowance`, where the
-allowance is the estimated cost to cover anything the supplier left out.
+**Evaluated (leveled) total.** Bids rarely include the same things. A low unit price can hide high freight
+or excluded scope. Each bid's evaluated total is `unit price × quantity + freight + exclusion allowance`,
+where the allowance is the estimated cost to cover anything the supplier left out.
 
 **Qualified bid.** A bid qualifies when it is still valid on the as-of date and, if ordered that day, would
 arrive at least the buffer (default 2 weeks) before the need-by date. The recommendation is the lowest
-leveled total among qualified bids. If no bid qualifies, the app points to the fastest bid and says the
+evaluated total among qualified bids. If no bid qualifies, the app points to the fastest bid and says the
 item needs to be expedited or the work resequenced.
+
+**Why a supplier was recommended.** For each material the backend writes out the reasons: the margin over
+the next qualified bid, why any cheaper-looking bid lost (expired, too slow, or freight and exclusions),
+how much time the delivery leaves before the need-by date, and the position against budget.
 
 **Order-by date.** `need-by date − lead time − buffer`. Materials past that date are flagged first, then
 anything due within the warning window (default 14 days).
@@ -53,29 +127,49 @@ nothing was received, at risk if the promise falls after or inside the buffer be
 **Projected cost** per package = committed PO amounts + recommended bid totals for items not yet ordered.
 Items with no bids yet are carried at budget.
 
-All settings (as-of date, buffer, warning window) can be changed in the bar at the top of every screen.
-
 ## Sample results (as of Dec 1, 2026, 2-week buffer)
 - **Switchgear** is past its order-by date and no bid can arrive in time, so the app recommends expediting
-  the fastest bid (20 weeks) or resequencing the electrical work
+  the fastest bid (20 weeks, arriving 3 days late) or resequencing the electrical work
 - **Curtain wall and elevators** must be ordered now. The cheapest bid for each misses the schedule, so the
   app recommends a faster supplier and shows the price premium
-- **Plumbing fixtures:** the lowest unit price loses after the fixture-carrier exclusion is priced in
+- **Plumbing fixtures:** the lowest unit price ($610) loses once $9,500 freight and $18,000 for excluded
+  fixture carriers are added; the recommended bid is $3,400 lower overall
 - **Ductwork PO** is 6 days past its promised date; **rebar** arrived 4 days late
 - **Metals** is projected about 4% over budget, driven by the structural steel PO
 
 ## What the real data shows
 - **Oregon DOT, 2025:** 59 contracts and $233M in low bids, with a median of 5 bidders. The second-lowest
-  bid was a median 7.7% above the low bid, and on 14 contracts the gap was under 2%. The highest bid was
-  a median 34% above the low bid, so the bidder you pick matters.
-- **Rankings need checking:** on 18 of 59 contracts, ODOT's "rank 1" bidder is not the lowest total of
-  the items listed in this file. The file doesn't say why (possible reasons: rejected or corrected bids,
-  or items not included). The app shows both ODOT's rank and its own position by total instead of assuming.
+  bid was a median 7.7% above the low bid, and on 14 contracts the gap was under 2%. The highest bid was a
+  median 34% above the low bid, so the bidder you pick matters.
+- **Rankings need checking:** on 18 of 59 contracts, ODOT's "rank 1" bidder is not the lowest total of the
+  items listed in this file. The file doesn't say why (possible reasons: rejected or corrected bids, or
+  items not included). The app shows both ODOT's rank and its own position by total instead of assuming.
 - **Prices (BLS PPI through Oct 2026):** construction materials up 12.1% over 12 months and steel mill
   products up 32.9%, while ready-mix concrete is up 2.4%. At those rates, waiting 3 months to buy the open
   packages in the sample project would add an estimated $226K.
 
-## Data sources
+## API
+Project endpoints accept the planning settings as query parameters: `as_of` (date, default 2026-12-01),
+`buffer_weeks` (default 2), and `warning_days` (default 14).
+
+| Method | Endpoint | Returns |
+|---|---|---|
+| GET | `/api/dashboard` | KPIs, items needing attention, budget by package, recommendations |
+| GET | `/api/packages` | Trade packages and their materials |
+| GET | `/api/materials/{id}/comparison` | Bids side by side, the recommended bid, and the reasons |
+| GET | `/api/schedule` | Order-by schedule with a status level for each material |
+| GET | `/api/purchase-orders` | POs with days late and status |
+| GET | `/api/budget` | Budget, committed, forecast, and variance by package |
+| GET | `/api/suppliers` · `/api/suppliers/{name}` | Supplier scorecard and one supplier's bids and POs |
+| POST | `/api/project/import` | Replace project data with three CSV files (validated first) |
+| POST | `/api/project/reset` | Restore the sample project |
+| GET | `/api/odot/summary` · `/api/odot/contracts/{no}` | ODOT headline numbers, contracts, and one contract's leveling |
+| GET | `/api/odot/items` · `/api/odot/benchmark` | Common bid items and unit price benchmarks |
+| GET | `/api/prices` · `/api/prices/escalation` | PPI series and the cost of waiting |
+| GET | `/api/meta` | Defaults and row counts per table |
+
+## Data
+### Sources
 | Data | Source | File |
 |---|---|---|
 | Oregon DOT 2025 bid data | [ODOT Bid Item Prices](https://www.oregon.gov/odot/business/pages/average_bid_item_prices.aspx), "2025 BID DATA" workbook, converted with `clean_odot.py` | `data/odot_2025_bid_items.csv` |
@@ -83,95 +177,65 @@ All settings (as-of date, buffer, warning window) can be changed in the bar at t
 | Sample project materials, quotes, and POs | Fictional, written for this demo | `data/materials.csv`, `data/bids.csv`, `data/purchase_orders.csv` |
 
 The ODOT file does not include bidder names, so bidders are labeled by ODOT's ranking. 381 bid lines on 5
-contracts have no ranking and are left out of the analysis. To refresh the price data, download the same
-series from FRED as CSV and replace `data/ppi_construction.csv`.
+contracts have no ranking and are left out of the analysis. In the ODOT file, an item can appear on
+several lines of one contract, and some item numbers (such as `0990` special items) are reused for
+different work, so the app treats an item as its number plus its description and keeps repeated lines
+separate.
 
-## Tech stack
-| Layer | Technology |
-|---|---|
-| Frontend | React 18, TypeScript, Vite |
-| Styling and UI | Tailwind CSS, shadcn/ui (Radix) |
-| Charts and tables | Recharts, TanStack Table, TanStack Query |
-| Backend | Python, FastAPI, pandas |
-| Database | PostgreSQL (SQLAlchemy) |
-| Testing | pytest |
+To refresh the data, replace the CSV in `data/` and run `python -m sciq.seed` again. For a new ODOT year,
+download the workbook and run `python -m sciq.clean_odot "<workbook>.xlsx"` from `backend/`.
 
-All procurement rules live in Python (`backend/sciq/engine.py`, `real_bids.py`, `price_trends.py`).
-The API only loads data from PostgreSQL, calls those functions, and returns JSON; the React app only
-displays it. The tests check the rules directly and through the API.
+### Project files (for importing your own project)
+| File | One row per | Columns |
+|---|---|---|
+| `materials.csv` | material or trade package | material_id, package, csi_division, description, unit, quantity, budget_unit_cost, need_by_date, status |
+| `bids.csv` | supplier bid | bid_id, material_id, supplier, unit_price, freight, lead_time_weeks, exclusions, exclusion_allowance, valid_until |
+| `purchase_orders.csv` | purchase order | po_number, material_id, supplier, order_date, promised_date, received_date, po_amount |
 
-## Run it
-You need Python 3.10+, Node 20+, and Docker (for PostgreSQL).
+Status values: `Not bid`, `Bidding`, `Awarded`, `Ordered`, `Delivered`.
 
-```bash
-# 1. Database
-docker compose up -d db
+Every import is checked for: missing columns, unreadable dates, negative or non-numeric amounts, duplicate
+IDs, bids or POs that point to a material that doesn't exist, lead times that aren't whole weeks, POs
+without an order date or promised date, and POs that disagree with status (each `Ordered` or `Delivered`
+material has exactly one PO, and only those materials have one).
 
-# 2. Backend: install, load the CSVs into PostgreSQL, start the API on :8000
-cd backend
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python -m sciq.seed
-uvicorn sciq.api:app --reload
-
-# 3. Frontend (new terminal): dev server on :5173, proxies /api to :8000
-cd frontend
-npm install
-npm run dev
+## Project structure
+```
+SupplyChainIQ/
+├── backend/
+│   ├── sciq/
+│   │   ├── engine.py         validation, bid leveling, recommendations and reasons,
+│   │   │                     order-by dates, PO status, budget, supplier scorecard
+│   │   ├── real_bids.py      ODOT bidder totals, contract summary, leveling sheet, benchmarks
+│   │   ├── price_trends.py   PPI summary and cost-of-waiting estimate
+│   │   ├── db.py             PostgreSQL schema; loads and saves DataFrames
+│   │   ├── api.py            FastAPI endpoints; serves the built frontend
+│   │   ├── seed.py           creates the tables and loads data/
+│   │   └── clean_odot.py     converts ODOT's Excel workbook to CSV
+│   ├── tests/                pytest: rules, database round trip, API
+│   └── requirements.txt
+├── frontend/
+│   └── src/
+│       ├── pages/            one React component per screen
+│       ├── components/       layout, data table, KPI cards, status badges, charts
+│       │   └── ui/           shadcn/ui components
+│       └── lib/              API client, formatting, shared settings
+├── data/                     CSV source data
+├── docs/screenshots/
+└── docker-compose.yml        local PostgreSQL
 ```
 
-Open http://localhost:5173. To serve everything from one process instead, run `npm run build` in
-`frontend/`; FastAPI then serves the built app at http://localhost:8000. The API docs are at
-http://localhost:8000/docs.
+## Testing
+```bash
+cd backend
+pytest
+```
+49 tests cover each procurement rule, the data checks, the ODOT and price analysis, the database round
+trip (loading from PostgreSQL gives the same results as the CSVs), and every API endpoint, including
+rejected imports. The tests use a temporary SQLite database, so PostgreSQL doesn't need to be running. To
+run the API tests against PostgreSQL, set `TEST_DATABASE_URL`.
 
-The database URL defaults to `postgresql+psycopg://sciq:sciq@localhost:5432/sciq` (matching
-`docker-compose.yml`); set `DATABASE_URL` to use another database.
-
-Run the tests from `backend/` with `pytest`. They use a temporary SQLite database, so PostgreSQL doesn't
-need to be running; set `TEST_DATABASE_URL` to run the API tests against PostgreSQL.
-
-## Screens
-- **Overview:** KPI cards, the late and at-risk materials, projected variance by package, and every
-  purchase recommendation
-- **Bid comparison:** pick a trade package, compare the supplier bids side by side (unit price, freight,
-  excluded scope and its allowance, evaluated total, schedule), and see the recommended supplier and why
-- **Order-by schedule, Purchase orders, Budget, Suppliers:** sortable, searchable tables with status
-  indicators; the supplier screen adds a price-vs-speed chart and a detail panel per supplier
-- **ODOT bid results:** contract leveling, why the low bidder won, outlier flags, and unit price benchmarks
-- **Price trends:** PPI charts and the cost of waiting to buy
-- **Project data:** import your own three CSVs (validated before anything is saved) or restore the sample
-
-## Data files
-| File | One row per | Key columns |
-|---|---|---|
-| `data/materials.csv` | material or trade package | package, CSI division, quantity, budget unit cost, need-by date, status |
-| `data/bids.csv` | supplier bid | supplier, unit price, freight, lead time (weeks), exclusions, exclusion allowance, valid until |
-| `data/purchase_orders.csv` | purchase order | supplier, order date, promised date, received date, PO amount |
-
-Status values: `Not bid`, `Bidding`, `Awarded`, `Ordered`, `Delivered`. The app checks for missing columns,
-unreadable dates, negative or non-numeric amounts, duplicate IDs, and bids or POs that point to a material
-that doesn't exist. It also checks that lead times are whole weeks, that every PO has an order date and a
-promised date, and that POs and statuses agree: each `Ordered` or `Delivered` material has exactly one PO,
-and only those materials have one.
-
-In the ODOT file, an item can appear on several lines of one contract, and some item numbers (such as
-`0990` special items) are reused for different work. The app treats an item as its number plus its
-description and keeps repeated lines separate.
-
-## Files
-| Path | Purpose |
-|---|---|
-| `backend/sciq/engine.py` | Validation, bid leveling, recommendations and their reasons, order-by dates, PO status, budget, supplier scorecard |
-| `backend/sciq/real_bids.py` | Oregon DOT bid analysis: bidder totals, contract summary, leveling sheet, unit price benchmarks |
-| `backend/sciq/price_trends.py` | PPI loading, price change summary, cost-of-waiting estimate |
-| `backend/sciq/db.py` | PostgreSQL schema and loading/saving DataFrames |
-| `backend/sciq/api.py` | FastAPI endpoints |
-| `backend/sciq/seed.py` | Creates the tables and loads the CSVs in `data/` |
-| `backend/sciq/clean_odot.py` | Converts ODOT's Excel workbook into the tidy CSV |
-| `backend/tests/` | pytest tests for each rule, the database round trip, and the API |
-| `frontend/src/pages/` | One React component per screen |
-| `frontend/src/components/` | Layout, TanStack data table, KPI cards, status badges, shadcn/ui components |
-| `docker-compose.yml` | Local PostgreSQL |
+To check the frontend types and build: `npm run build` in `frontend/`.
 
 ## Limitations
 - The sample project is fictional and small. Real lead times and prices vary by market and season.
@@ -183,6 +247,7 @@ description and keeps repeated lines separate.
   unbalanced bid.
 - One PO per material; partial deliveries and change orders are not modeled yet.
 - Exclusion allowances are estimates entered by the user, not calculated.
+- One project at a time, with no sign-in.
 
 ## Next steps
 - Track submittal and shop-drawing approval dates, which often drive long-lead orders
