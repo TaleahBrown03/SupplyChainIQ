@@ -147,7 +147,7 @@ export interface Escalation {
 
 // ---------------------------------------------------------------- fetching
 
-export class ApiError extends Error {}
+class ApiError extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
@@ -187,7 +187,6 @@ export const useComparison = (id: string | undefined) =>
 export const useSchedule = () => useProject<ScheduleRow[]>("schedule", "/api/schedule");
 export const usePurchaseOrders = () => useProject<PurchaseOrder[]>("pos", "/api/purchase-orders");
 export const useBudget = () => useProject<BudgetRow[]>("budget", "/api/budget");
-export const useRecommendations = () => useProject<Recommendation[]>("recs", "/api/recommendations");
 export const useSuppliers = () => useProject<SupplierCard[]>("suppliers", "/api/suppliers");
 export const useSupplier = (name: string | undefined) =>
   useProject<SupplierDetail>("supplier", `/api/suppliers/${encodeURIComponent(name ?? "")}`, { name }, !!name);

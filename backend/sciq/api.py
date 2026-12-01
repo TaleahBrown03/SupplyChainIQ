@@ -70,17 +70,15 @@ def records(df: pd.DataFrame) -> list[dict]:
 class Store:
     """Loads data from the database once and caches the analysis results.
 
-    Importing new data bumps `version`, which clears every cached result.
+    Importing new data calls invalidate(), which clears every cached result.
     """
 
     def __init__(self, engine=None):
         self.engine = engine or db.get_engine()
-        self.version = 0
         self._lock = threading.Lock()
 
     def invalidate(self):
         with self._lock:
-            self.version += 1
             self.project.cache_clear()
             self.project_info.cache_clear()
             self.results.cache_clear()

@@ -23,12 +23,11 @@ export default defineConfig([
     },
     rules: {
       // These files deliberately export a constant or hook next to their
-      // component (shadcn's *Variants, the settings context, the chart
-      // palette). Editing them does a full page reload instead of a hot swap.
+      // component (the settings context, the chart palette). Editing them
+      // does a full page reload instead of a hot swap.
       "react-refresh/only-export-components": ["error", {
         allowConstantExport: true,
-        allowExportNames: ["badgeVariants", "buttonVariants", "useSettings", "DEFAULT_SETTINGS",
-                           "CHART", "axisProps"],
+        allowExportNames: ["useSettings", "DEFAULT_SETTINGS", "CHART", "axisProps"],
       }],
       // Only matters with the React Compiler, which this app doesn't use.
       "react-hooks/incompatible-library": "off",

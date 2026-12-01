@@ -225,8 +225,8 @@ by item number; all 1,321 item numbers in the 2026 bids are in it. An item missi
 be labeled by its number.
 Extended amounts are quantity × unit price; for every contract, each bidder's total matches the total
 printed in the PDF to the cent. `vendor_ranking` is the bidder's position by that total. Change notices
-where all bids were rejected (D265817, D265849) have no bids and are skipped, as would be any section
-marked as an alternate.
+where all bids were rejected have no bids and are skipped (two such notices, D265817 and D265849, came with
+this batch and aren't kept in `data/nysdot/`), as would be any section marked as an alternate.
 
 To refresh the data, replace the CSV in `data/` and run `python -m sciq.seed` again. For a new ODOT year,
 download the workbook and run `python -m sciq.clean_odot "<workbook>.xlsx"` from `backend/`. For new
@@ -264,7 +264,8 @@ SupplyChainIQ/
 │   │   ├── clean_odot.py     converts ODOT's Excel workbook to CSV
 │   │   └── clean_nysdot.py   converts NYSDOT bid tabulation PDFs to CSV
 │   ├── tests/                pytest: rules, database round trip, API
-│   └── requirements.txt
+│   ├── requirements.txt      what the app needs
+│   └── requirements-dev.txt  plus pytest and httpx, for the tests
 ├── frontend/
 │   └── src/
 │       ├── pages/            one React component per screen
@@ -281,10 +282,10 @@ SupplyChainIQ/
 ## Testing
 ```bash
 cd backend
+pip install -r requirements-dev.txt   # the app's requirements plus pytest and httpx
 pytest
 ```
-87 tests cover each procurement rule, both sample projects, the data checks, the NYSDOT PDF parser and pay item matching, the DOT and price analysis,
-that the vectorized rules match the earlier row-by-row versions exactly, the database round
+77 tests cover each procurement rule, both sample projects, the data checks, the NYSDOT PDF parser and pay item matching, the DOT and price analysis, the database round
 trip (loading from PostgreSQL gives the same results as the CSVs), and every API endpoint, including
 rejected imports. The tests use a temporary SQLite database, so PostgreSQL doesn't need to be running. To
 run the API tests against PostgreSQL, set `TEST_DATABASE_URL`.
