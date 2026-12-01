@@ -28,7 +28,7 @@ def test_dashboard_matches_engine(client):
     d = client.get("/api/dashboard").json()
     expected = e.run_all(e.load_data(), e.Settings(as_of=pd.Timestamp("2026-12-01")))["kpis"]
     assert d["kpis"] == expected
-    assert d["attention"][0]["material_id"] == "M11"
+    assert d["attention"][0]["material_id"] == "M03"
     assert d["attention"][0]["level"] == "critical"
 
 
@@ -44,15 +44,15 @@ def test_invalid_settings_rejected(client):
 
 
 def test_comparison_explains_recommendation(client):
-    c = client.get("/api/materials/M08/comparison").json()
+    c = client.get("/api/materials/M10/comparison").json()
     rec = next(b for b in c["bids"] if b["bid_id"] == c["recommended_bid_id"])
     assert rec["leveled_total"] == min(b["leveled_total"] for b in c["bids"] if b["qualified"])
-    assert any("lowest unit price" in r for r in c["reasons"])
-    assert c["material"]["package"] == "Plumbing"
+    assert any("lowest unit price" in r and "excluded" in r for r in c["reasons"])
+    assert c["material"]["package"] == "Metals"
 
 
 def test_comparison_without_qualified_bid_points_to_fastest(client):
-    c = client.get("/api/materials/M11/comparison").json()
+    c = client.get("/api/materials/M03/comparison").json()
     assert "expedite" in c["action"]
     fastest = min(c["bids"], key=lambda b: b["lead_time_weeks"])
     assert c["recommended_bid_id"] == fastest["bid_id"]
@@ -64,7 +64,7 @@ def test_unknown_material_is_404(client):
 
 def test_packages_cover_all_materials(client):
     pk = client.get("/api/packages").json()
-    assert sum(len(p["materials"]) for p in pk) == 13
+    assert sum(len(p["materials"]) for p in pk) == 18
 
 
 def test_supplier_detail(client):
@@ -89,20 +89,43 @@ def test_bad_import_is_rejected_and_keeps_old_data(client):
     m.loc[0, "status"] = "Lost"
     r = client.post("/api/project/import", files=sample_files(m))
     assert r.status_code == 400 and "unknown status" in r.json()["detail"]
-    assert client.get("/api/dashboard").json()["kpis"]["materials"] == 13
+    assert client.get("/api/dashboard").json()["kpis"]["materials"] == 18
 
 
 def test_import_replaces_data_then_reset_restores(client):
     m = seed.load_sample_project()["materials"]
-    m.loc[m["material_id"] == "M04", "quantity"] = 40000
+    m.loc[m["material_id"] == "M10", "quantity"] = 40000
     assert client.post("/api/project/import", files=sample_files(m)).status_code == 200
+    assert client.get("/api/meta").json()["project"]["name"] == "Imported project"
     budget = {b["package"]: b for b in client.get("/api/budget").json()}
     assert budget["Metals"]["budget"] > 0
-    deck = next(x for x in client.get("/api/materials/M04/comparison").json()["bids"])
-    assert deck["material_cost"] == deck["unit_price"] * 40000
+    rebar = next(x for x in client.get("/api/materials/M10/comparison").json()["bids"])
+    assert rebar["material_cost"] == rebar["unit_price"] * 40000
     assert client.post("/api/project/reset").status_code == 200
-    deck = next(x for x in client.get("/api/materials/M04/comparison").json()["bids"])
-    assert deck["material_cost"] == deck["unit_price"] * 98000
+    rebar = next(x for x in client.get("/api/materials/M10/comparison").json()["bids"])
+    assert rebar["material_cost"] == rebar["unit_price"] * 11048
+
+
+def test_reset_to_either_sample(client):
+    assert client.post("/api/project/reset", params={"sample": "building"}).status_code == 200
+    meta = client.get("/api/meta").json()
+    assert meta["project"]["name"] == "Building sample project" and meta["tables"]["materials"] == 13
+    assert client.get("/api/materials/M11/comparison").json()["price_check"] is None
+    assert client.post("/api/project/reset", params={"sample": "nope"}).status_code == 422
+    assert client.post("/api/project/reset").status_code == 200
+    meta = client.get("/api/meta").json()
+    assert meta["project"]["name"].startswith("Six Culverts Replacement (sample based on NYSDOT D265689)")
+    assert "illustrative" in meta["project"]["note"] and set(meta["samples"]) == {"ny", "building"}
+
+
+def test_comparison_has_nysdot_price_check(client):
+    if not rb.NYSDOT_CSV.exists():
+        pytest.skip("NYSDOT data not present")
+    c = client.get("/api/materials/M10/comparison").json()
+    assert c["material"]["pay_item"] == "556.0202"
+    pc = c["price_check"]
+    assert pc["contracts"] == 9 and pc["bids"] == 41
+    assert pc["low"] <= pc["median"] <= pc["high"] and pc["median"] == 4.4
 
 
 def test_odot_endpoints(client):

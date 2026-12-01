@@ -206,8 +206,46 @@ def test_bid_for_unknown_material_is_reported():
 
 # ---------------------------------------------------------------- sample data
 
-def test_sample_data_results():
-    r = e.run_all(e.load_data(), settings())
+BUILDING = e.DATA_DIR / "samples" / "building"
+
+
+def test_ny_sample_results():
+    """The default sample: 18 pay items from NYSDOT D265689 with illustrative quotes and dates."""
+    f = e.load_data()
+    assert len(f["materials"]) == 18 and f["materials"]["pay_item"].notna().all()
+    assert "606.10" in set(f["materials"]["pay_item"])          # read as text, not 606.1
+    r = e.run_all(f, settings())
+    risk = r["schedule"].set_index("material_id")["risk"]
+    assert risk["M03"] == "Past order-by date"
+    assert risk["M02"] == "PO past promised date"
+    assert risk["M04"] == "Order soon" and risk["M06"] == "Order soon"
+    assert risk["M01"] == "Delivered"
+    rec = r["recommendations"].set_index("material_id")
+    assert "expedite" in rec.loc["M03", "action"]
+    assert rec.loc["M04", "action"].startswith("Award to faster bidder")
+    assert r["kpis"]["late_pos"] == 1 and r["kpis"]["materials"] == 18
+
+
+def test_ny_sample_budget_is_ny_median_price():
+    from sciq import build_ny_sample as ny
+    stats = ny.item_stats(rb.load(rb.NYSDOT_CSV))
+    m = e.load_data()["materials"].set_index("pay_item")
+    # 556.0202 is on 9 NY contracts: budget is the median of all NY bids.
+    assert m.loc["556.0202", "budget_unit_cost"] == pytest.approx(stats.loc["556.0202", "median"])
+    # 603.64160815 is only on this contract: budget falls back to its low-bid price.
+    assert stats.loc["603.64160815", "contracts"] < 3
+    assert m.loc["603.64160815", "budget_unit_cost"] == pytest.approx(stats.loc["603.64160815", "low_bid_price"])
+
+
+def test_ny_sample_is_reproducible(tmp_path):
+    from sciq import build_ny_sample as ny
+    ny.write(ny.build(pd.read_csv(rb.NYSDOT_CSV, dtype={"item_no": str, "contract_no": str})), tmp_path)
+    for name in ("materials", "bids", "purchase_orders"):
+        assert (tmp_path / f"{name}.csv").read_text() == (e.DATA_DIR / f"{name}.csv").read_text()
+
+
+def test_building_sample_results():
+    r = e.run_all(e.load_data(BUILDING), settings())
     risk = r["schedule"].set_index("material_id")["risk"]
     assert risk["M11"] == "Past order-by date"
     assert risk["M10"] == "PO past promised date"
@@ -318,9 +356,9 @@ def test_ppi_summary_and_escalation(tmp_path):
     f = e.load_data()
     r = e.run_all(f, settings())
     esc = pt.escalation(r["recommendations"], f["materials"], ppi, delay_months=6).set_index("material_id")
-    deck = r["recommendations"].set_index("material_id").loc["M04", "leveled_total"]
-    assert esc.loc["M04", "cost_of_waiting"] == pytest.approx(deck * 0.20 * 6 / 12)   # Metals uses steel
-    assert esc.loc["M05", "ppi_series"] == "WPUSI012011"
+    rebar = r["recommendations"].set_index("material_id").loc["M10", "leveled_total"]
+    assert esc.loc["M10", "cost_of_waiting"] == pytest.approx(rebar * 0.20 * 6 / 12)  # Metals uses steel
+    assert esc.loc["M03", "ppi_series"] == "WPUSI012011"                               # Drainage: all materials
 
 
 # ---------------------------------------------------------------- regression tests

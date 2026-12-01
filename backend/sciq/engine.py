@@ -34,6 +34,9 @@ DATE_COLUMNS = {
     "purchase_orders": ["order_date", "promised_date", "received_date"],
 }
 
+# Read as text so codes like "03" and pay items like "606.10" keep their digits.
+CSV_DTYPES = {"csi_division": str, "pay_item": str}
+
 STATUSES = ["Not bid", "Bidding", "Awarded", "Ordered", "Delivered"]
 ORDERED_STATUSES = {"Ordered", "Delivered"}
 
@@ -61,7 +64,7 @@ def load_data(data_dir: Path | str = DATA_DIR) -> dict[str, pd.DataFrame]:
         path = data_dir / f"{name}.csv"
         if not path.exists():
             raise DataError(f"Missing file: {path.name}")
-        df = pd.read_csv(path, dtype={"csi_division": str})
+        df = pd.read_csv(path, dtype=CSV_DTYPES)
         frames[name] = df
     return validate(frames)
 
@@ -429,6 +432,7 @@ def bid_comparison(leveled: pd.DataFrame, recs: pd.DataFrame, materials: pd.Data
         "material_id": material_id, "package": m["package"], "description": m["description"],
         "unit": m["unit"], "quantity": float(m["quantity"]), "status": m["status"],
         "budget": budget, "need_by_date": m["need_by_date"], "latest_safe_delivery": latest_ok,
+        "pay_item": m["pay_item"] if "pay_item" in m.index and pd.notna(m["pay_item"]) else None,
     }
     out = {"material": material, "bids": bids, "recommended_bid_id": None,
            "action": action, "reasons": []}

@@ -197,6 +197,27 @@ def contractor_stats(df: pd.DataFrame) -> pd.DataFrame:
             .reset_index(drop=True))
 
 
+def price_check(df: pd.DataFrame, item_no: str) -> dict | None:
+    """Every bid's unit price for one pay item across all contracts: low, median, high.
+
+    Also the median of the winning (low-bidder) prices. None if no contract used the item.
+    """
+    i = df[df["item_no"] == item_no]
+    if i.empty:
+        return None
+    winners = bidder_totals(df[df["contract_no"].isin(i["contract_no"].unique())])
+    winners = winners[winners["position"] == 1][["contract_no", "bidder"]]
+    won = i.merge(winners, on=["contract_no", "bidder"])["unit_price"]
+    return {
+        "item_no": item_no, "item": i["item"].iloc[0],
+        "contracts": int(i["contract_no"].nunique()), "bids": int(len(i)),
+        "low": float(i["unit_price"].min()), "median": float(i["unit_price"].median()),
+        "high": float(i["unit_price"].max()),
+        "median_winning": float(won.median()) if len(won) else None,
+        "first_bid": i["bid_date"].min(), "last_bid": i["bid_date"].max(),
+    }
+
+
 def headline(df: pd.DataFrame, summary: pd.DataFrame) -> dict:
     return {
         "contracts": int(summary.shape[0]),

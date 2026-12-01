@@ -1,32 +1,49 @@
 bid_id,material_id,supplier,unit_price,freight,lead_time_weeks,exclusions,exclusion_allowance,valid_until
-B001,M01,Empire Ready-Mix,162,0,2,,0,2026-12-31
-B002,M01,Tri-State Concrete,168,0,2,,0,2026-12-31
-B003,M02,Hudson Rebar Co.,1320,6500,4,,0,2026-10-31
-B004,M02,Keystone Steel Supply,1365,4800,5,,0,2026-10-31
-B005,M03,Atlantic Steel Fabricators,4250,38000,18,,0,2026-10-15
-B006,M03,Liberty Structural,4190,52000,22,Shop drawings,35000,2026-10-15
-B007,M04,DeckPro Metals,3.95,14500,10,,0,2027-01-15
-B008,M04,Northeast Deck Supply,3.80,18000,12,Shear studs,42000,2027-01-15
-B009,M04,Keystone Steel Supply,4.25,9000,8,,0,2027-01-31
-B010,M05,Skyline Glazing,92,65000,24,,0,2027-01-31
-B011,M05,ClearSpan Facades,86,72000,30,,0,2027-01-31
-B012,M05,Harbor Glass Systems,94,48000,20,Field engineering,45000,2027-02-15
-B013,M06,Gotham Door & Hardware,745,6200,10,,0,2027-02-28
-B014,M06,Precision Openings,720,8800,12,Finish hardware,38000,2027-02-28
-B015,M06,Liberty Structural,810,4000,9,,0,2026-11-20
-B016,M08,Bayview Plumbing Supply,610,9500,8,Fixture carriers,18000,2027-01-31
-B017,M08,Metro Plumbing Distributors,655,7000,6,,0,2027-01-31
-B018,M09,Allied HVAC Equipment,94500,12000,16,,0,2027-01-15
-B019,M09,Coastal Mechanical Supply,91000,15000,24,,0,2027-01-15
-B020,M09,Summit Air Systems,89500,18000,28,Startup and commissioning,22000,2027-01-15
-B021,M10,Metro Sheet Metal,6.20,8500,6,,0,2026-10-31
-B022,M10,Empire Duct Works,6.45,6000,5,,0,2026-10-31
-B023,M11,PowerGrid Switchgear,388000,9500,30,,0,2027-01-31
-B024,M11,Volt Electrical Distribution,402000,8000,26,,0,2027-01-31
-B025,M11,Northstar Electric Supply,431000,7500,20,,0,2027-01-31
-B026,M12,Brightline Lighting,295,11000,12,,0,2027-02-15
-B027,M12,LumaWorks,282,14500,14,Emergency battery packs,26000,2027-02-15
-B028,M12,Northstar Electric Supply,318,6000,10,,0,2027-02-15
-B029,M13,Vertex Elevator,179000,0,26,,0,2027-01-15
-B030,M13,LiftCo Elevators,172000,0,34,,0,2027-01-15
-B031,M13,Ascent Vertical,191000,0,30,,0,2027-01-15
+B001,M01,Fernbrook Stone,132.0,1190.0,1,,0.0,2027-02-26
+B002,M01,Sable Hill Quarry,138.0,1430.0,1,,0.0,2027-02-26
+B003,M01,Cobble Ridge Aggregates,148.0,300.0,1,,0.0,2027-02-26
+B004,M02,Owlhead Concrete Products,2741.0,13960.0,16,,0.0,2027-02-26
+B005,M02,Tamarack Precast,2885.0,11660.0,9,,0.0,2027-02-26
+B006,M02,Granite Ledge Precast,3145.0,11750.0,12,,0.0,2027-02-26
+B007,M03,Stillwater Box Culvert Co.,4167.0,18100.0,16,,0.0,2027-02-26
+B008,M03,Owlhead Concrete Products,4598.0,18830.0,14,,0.0,2027-02-26
+B009,M03,Tamarack Precast,4925.0,17660.0,13,,0.0,2027-02-26
+B010,M04,Granite Ledge Precast,2171.0,6460.0,16,,0.0,2027-02-26
+B011,M04,Stillwater Box Culvert Co.,2200.0,10150.0,12,,0.0,2027-02-26
+B012,M05,Owlhead Concrete Products,1658.0,4280.0,10,,0.0,2027-02-26
+B013,M05,Stillwater Box Culvert Co.,3010.0,7120.0,12,Lifting inserts and rigging hardware,3800.0,2027-02-26
+B014,M06,Sable Hill Quarry,71.5,3220.0,1,,0.0,2027-02-26
+B015,M06,Cobble Ridge Aggregates,75.0,1100.0,1,,0.0,2027-02-26
+B016,M06,Fernbrook Stone,105.0,3330.0,1,Delivery to site (priced FOB quarry),28899.0,2027-02-26
+B017,M07,Cobble Ridge Aggregates,141.0,1880.0,1,,0.0,2027-02-26
+B018,M07,Sable Hill Quarry,218.0,3290.0,1,,0.0,2027-02-26
+B019,M08,Hollow Creek Concrete,1256.0,0.0,2,,0.0,2026-11-15
+B020,M08,Kestrel Ready-Mix,1274.0,0.0,2,,0.0,2027-02-26
+B021,M08,Bluestone Batch Co.,1478.0,0.0,2,,0.0,2027-02-26
+B022,M09,Ironweed Reinforcing,3.58,3840.0,7,,0.0,2027-02-26
+B023,M09,Tern Island Steel,3.67,4110.0,5,,0.0,2027-02-26
+B024,M09,Halfmoon Rebar Supply,3.68,2200.0,4,,0.0,2027-02-26
+B025,M10,Halfmoon Rebar Supply,3.79,790.0,4,Epoxy touch-up material and field repair of coating damage,3090.0,2027-02-26
+B026,M10,Ironweed Reinforcing,4.0,720.0,7,,0.0,2027-02-26
+B027,M10,Tern Island Steel,4.99,640.0,6,,0.0,2027-02-26
+B028,M11,Bluestone Batch Co.,2198.0,0.0,1,,0.0,2027-02-26
+B029,M11,Kestrel Ready-Mix,2203.0,0.0,1,,0.0,2027-02-26
+B030,M11,Hollow Creek Concrete,3250.0,0.0,1,,0.0,2027-02-26
+B031,M12,Seneca Fold Iron,300.0,3680.0,13,,0.0,2027-02-26
+B032,M12,Copperline Rail Fabricators,313.0,2380.0,13,,0.0,2027-02-26
+B033,M12,Ridgeback Metalworks,313.0,3890.0,14,Anchor bolts and galvanizing touch-up,2600.0,2027-02-26
+B034,M13,Ridgeback Metalworks,452.0,1820.0,10,,0.0,2027-02-26
+B035,M13,Copperline Rail Fabricators,453.0,1170.0,13,,0.0,2027-02-26
+B036,M14,Cobble Ridge Aggregates,112.0,2960.0,1,,0.0,2027-02-26
+B037,M14,Sable Hill Quarry,137.0,320.0,1,,0.0,2027-02-26
+B038,M14,Fernbrook Stone,186.0,3890.0,1,,0.0,2027-02-26
+B039,M15,Cobble Ridge Aggregates,175.0,0.0,1,,0.0,2027-02-26
+B040,M15,Lantern Bay Paving Materials,228.0,0.0,1,,0.0,2027-02-26
+B041,M16,Blackcap Asphalt,172.0,0.0,1,,0.0,2027-02-26
+B042,M16,Cobble Ridge Aggregates,190.0,0.0,1,,0.0,2027-02-26
+B043,M16,Lantern Bay Paving Materials,200.0,0.0,1,,0.0,2027-02-26
+B044,M17,Cobble Ridge Aggregates,189.0,0.0,1,,0.0,2027-02-26
+B045,M17,Lantern Bay Paving Materials,233.0,0.0,1,,0.0,2027-02-26
+B046,M18,Northfork Guide Rail,60.0,2040.0,10,,0.0,2027-02-26
+B047,M18,Ridgeback Metalworks,60.0,2320.0,7,,0.0,2027-02-26
+B048,M18,Pine Hollow Highway Safety,86.5,2460.0,6,,0.0,2027-02-26

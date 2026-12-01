@@ -82,6 +82,7 @@ class Store:
         with self._lock:
             self.version += 1
             self.project.cache_clear()
+            self.project_info.cache_clear()
             self.results.cache_clear()
             self.odot.cache_clear()
             self.odot_contract.cache_clear()
@@ -90,6 +91,10 @@ class Store:
     @lru_cache(maxsize=1)
     def project(self):
         return db.load_project(self.engine)
+
+    @lru_cache(maxsize=1)
+    def project_info(self):
+        return db.load_project_info(self.engine)
 
     @lru_cache(maxsize=64)
     def results(self, as_of: dt.date, buffer_weeks: int, warning_days: int):
@@ -168,7 +173,8 @@ def meta(st: Store = Depends(get_store)):
     return {"default_as_of": DEFAULT_AS_OF.isoformat(), "default_buffer_weeks": 2,
             "default_warning_days": 14, "risk_levels": RISK_LEVEL,
             "tables": tables, "has_odot": tables["odot_bid_items"] > 0,
-            "has_ppi": tables["ppi_observations"] > 0}
+            "has_ppi": tables["ppi_observations"] > 0, "project": st.project_info(),
+            "samples": {k: seed_mod.sample_info(k)["name"] for k in seed_mod.SAMPLES}}
 
 
 @app.get("/api/dashboard")
@@ -213,6 +219,9 @@ def comparison(material_id: str, p: Params = Depends(), st: Store = Depends(get_
             "arrives_if_ordered_today", "valid_until", "bid_valid", "meets_schedule",
             "qualified", "note"]
     c["bids"] = c["bids"][cols]
+    # NYSDOT price check: what NY highway bidders charged for the same pay item.
+    ny = st.odot("NY") if c["material"]["pay_item"] else None
+    c["price_check"] = rb.price_check(ny["df"], c["material"]["pay_item"]) if ny else None
     return jsonable(c)
 
 
@@ -268,7 +277,7 @@ async def import_project(materials: UploadFile = File(...), bids: UploadFile = F
     """Replace the project data with three uploaded CSVs (validated first)."""
     try:
         frames = {
-            "materials": pd.read_csv(materials.file, dtype={"csi_division": str}),
+            "materials": pd.read_csv(materials.file, dtype=e.CSV_DTYPES),
             "bids": pd.read_csv(bids.file),
             "purchase_orders": pd.read_csv(purchase_orders.file),
         }
@@ -282,9 +291,11 @@ async def import_project(materials: UploadFile = File(...), bids: UploadFile = F
 
 
 @app.post("/api/project/reset")
-def reset_project(st: Store = Depends(get_store)):
-    """Put the fictional sample project back."""
-    db.replace_project(st.engine, seed_mod.load_sample_project())
+def reset_project(sample: Literal["ny", "building"] = Query(seed_mod.DEFAULT_SAMPLE,
+                  description="ny: the sample built from NYSDOT contract D265689; building: the fictional building"),
+                  st: Store = Depends(get_store)):
+    """Replace the project with one of the sample projects."""
+    seed_mod.load_sample(st.engine, sample)
     st.invalidate()
     return {"ok": True, "tables": db.counts(st.engine)}
 

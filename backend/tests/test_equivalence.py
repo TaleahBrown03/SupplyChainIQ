@@ -21,6 +21,7 @@ WARNINGS = [1, 14, 60]
 
 
 def variants():
+    yield "building sample", e.load_data(e.DATA_DIR / "samples" / "building")
     base = e.load_data()
     yield "sample", base
 
