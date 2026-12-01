@@ -22,7 +22,7 @@ import { date, money, moneyDelta, moneyShort, pct, qty } from "@/lib/format";
 const STATES: Record<DotState, { label: string; agency: string; describe: (first: string, last: string) => string }> = {
   NY: {
     label: "New York", agency: "NYSDOT",
-    describe: (first, last) => `Every bid item from every bidder on New York State DOT highway and bridge lettings (${first} to ${last}), from NYSDOT's published bid tabulations. NYSDOT names its bidders; the spread report gives item numbers but not descriptions.`,
+    describe: (first, last) => `Every bid item from every bidder on New York State DOT highway and bridge lettings (${first} to ${last}), from NYSDOT's published bid tabulations. NYSDOT names its bidders. Item descriptions and units come from NYSDOT's Pay Item Catalog.`,
   },
   OR: {
     label: "Oregon", agency: "ODOT",

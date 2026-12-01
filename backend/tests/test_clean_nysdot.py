@@ -112,3 +112,40 @@ def test_mismatched_total_is_reported():
 def test_wrong_price_count_raises():
     with pytest.raises(cn.ParseError):
         cn.parse_text([RANKING, SPREAD.replace("10.00000 12.00000", "10.00000")])
+
+
+PAY_ITEMS = FIXTURES / "PIC_sample.xlsx"   # the real catalog's rows for D265824, minus 418.7603
+
+
+def test_pay_items_fill_description_and_units(contract):
+    df = cn.add_item_details(cn.to_frame(contract), cn.load_pay_items(PAY_ITEMS))
+    assert list(df.columns) == cn.COLUMNS and len(df) == 63
+    row = df[df["item_no"] == "203.24010017"].iloc[0]
+    assert (row["item_description"], row["units"]) == ("SHOULDER BACKUP MATERIAL", "TON")
+    ls = df[df["item_no"] == "619.01"].iloc[0]
+    assert (ls["item_description"], ls["units"]) == ("BASIC WORK ZONE TRAFFIC CONTROL", "LS")
+    # An item missing from the catalog keeps a blank description and no unit.
+    missing = df[df["item_no"] == "418.7603"]
+    assert len(missing) == 3 and missing["item_description"].isna().all() and missing["units"].isna().all()
+    assert df["item_description"].notna().sum() == 60
+
+
+def test_pdf_unit_wins_over_catalog(contract):
+    catalog = cn.load_pay_items(PAY_ITEMS)
+    catalog.loc[catalog["item_no"] == "619.01", "catalog_units"] = "EACH"
+    df = cn.add_item_details(cn.to_frame(contract), catalog)
+    assert set(df.loc[df["item_no"] == "619.01", "units"]) == {"LS"}
+
+
+def test_clean_finds_pay_item_list_in_folder(tmp_path):
+    shutil.copy(BID_PDF, tmp_path)
+    df, _ = cn.clean(tmp_path)
+    assert df["item_description"].isna().all()          # no catalog: left blank
+    shutil.copy(PAY_ITEMS, tmp_path)
+    df, _ = cn.clean(tmp_path)
+    assert df["item_description"].notna().sum() == 60
+
+
+def test_pay_item_list_keeps_item_numbers_as_text():
+    items = cn.load_pay_items(PAY_ITEMS)["item_no"]
+    assert "203.24010017" in set(items) and items.is_unique

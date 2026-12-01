@@ -12,9 +12,14 @@ file plus `state` and `bidder_name`.
 Each PDF has a Vendor Ranking page (bidder names and totals) followed by a
 Spread Report (every item's quantity and each bidder's unit price; "Bidder N"
 is the bidder ranked N on the first page). The Spread Report prints no item
-descriptions or extended amounts, so `item_description` is left blank,
-`units` is filled only where the PDF prints one ("LS"), and `extended_amount`
-is quantity x unit price rounded to the cent.
+descriptions or extended amounts. `extended_amount` is quantity x unit price
+rounded to the cent. `item_description` and `units` come from NYSDOT's Pay
+Item Catalog, matched by item number: export it to Excel from
+https://pic.dot.ny.gov (US Customary) and save it in data/nysdot/ as
+PIC_*.xlsx. Items not in the catalog keep a blank description, and the unit
+the PDF prints ("LS") if any. The catalog's own status (General, PIN Only,
+Disapproved) doesn't matter here: a bid item's description is the same
+whether or not the item may still be used.
 
 Every contract is checked: each bidder's sum of extended amounts must match
 the total printed in the PDF within $1, and the "Bidder N" columns must line
@@ -41,6 +46,7 @@ OUT = DATA / "nysdot_2026_bid_items.csv"
 COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item_no",
            "item_description", "units", "quantity", "unit_price", "extended_amount",
            "vendor_ranking", "state", "bidder_name"]
+PAY_ITEMS_GLOB = "PIC_*.xlsx"
 TOLERANCE = 1.00  # dollars
 
 # Section names that mark something other than the base bid.
@@ -209,8 +215,46 @@ def pdf_paths(src: Path) -> tuple[list[Path], tempfile.TemporaryDirectory | None
     return pdfs, tmp
 
 
-def clean(src: Path | str = SRC_DIR) -> tuple[pd.DataFrame, dict[str, list[str]]]:
-    """Parse every PDF in src. Returns the rows and {contract: problems} for left-out files."""
+def load_pay_items(path: Path | str) -> pd.DataFrame:
+    """NYSDOT Pay Item Catalog export: one row per item number, with description and unit."""
+    raw = pd.read_excel(path, dtype=str)  # dtype=str keeps "203.20" from becoming 203.2
+    need = {"Item Number", "Item Description", "Units"}
+    if missing := need - set(raw.columns):
+        raise ValueError(f"{Path(path).name} is missing columns {sorted(missing)}")
+    out = pd.DataFrame({"item_no": raw["Item Number"].str.strip(),
+                        "description": raw["Item Description"].str.strip(),
+                        "catalog_units": raw["Units"].str.strip()})
+    out = out[out["item_no"].notna() & (out["item_no"] != "")]
+    if out["item_no"].duplicated().any():
+        dupes = sorted(out.loc[out["item_no"].duplicated(), "item_no"])[:5]
+        raise ValueError(f"{Path(path).name} lists some item numbers twice, e.g. {dupes}")
+    return out.replace({"": None})
+
+
+def add_item_details(df: pd.DataFrame, pay_items: pd.DataFrame) -> pd.DataFrame:
+    """Fill item_description and units from the pay item catalog, matched by item number.
+
+    A unit printed in the PDF wins over the catalog's (they agree in every PDF so far).
+    """
+    m = df.drop(columns=["item_description"]).merge(pay_items, on="item_no", how="left",
+                                                    validate="many_to_one")
+    m["item_description"] = m.pop("description")
+    m["units"] = m["units"].fillna(m.pop("catalog_units"))
+    return m[COLUMNS]
+
+
+def find_pay_items(src: Path) -> Path | None:
+    found = sorted(Path(src).glob(PAY_ITEMS_GLOB))
+    return found[-1] if found else None
+
+
+def clean(src: Path | str = SRC_DIR, pay_items: Path | str | None = None,
+          ) -> tuple[pd.DataFrame, dict[str, list[str]]]:
+    """Parse every PDF in src. Returns the rows and {contract: problems} for left-out files.
+
+    Item descriptions and units come from `pay_items`, or from a PIC_*.xlsx
+    in src when that isn't given; without either they stay blank.
+    """
     pdfs, tmp = pdf_paths(Path(src))
     frames, left_out = [], {}
     try:
@@ -232,6 +276,9 @@ def clean(src: Path | str = SRC_DIR) -> tuple[pd.DataFrame, dict[str, list[str]]
         if tmp:
             tmp.cleanup()
     df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=COLUMNS)
+    pay_items = pay_items or find_pay_items(Path(src))
+    if pay_items:
+        df = add_item_details(df, load_pay_items(pay_items))
     return df, left_out
 
 
@@ -242,6 +289,13 @@ if __name__ == "__main__":
         print(f"Left out {contract}:")
         for p in problems:
             print(f"    {p}")
+    if find_pay_items(src) is None:
+        print(f"No {PAY_ITEMS_GLOB} pay item list in {src}; item descriptions left blank.")
+    unmatched = out[out["item_description"].isna()]
+    print(f"Bid lines with no pay item match: {len(unmatched):,} of {len(out):,} "
+          f"({unmatched['item_no'].nunique()} item numbers)")
+    if len(unmatched):
+        print("    " + ", ".join(sorted(unmatched["item_no"].unique())[:30]))
     out.to_csv(OUT, index=False)
     print(f"Wrote {len(out):,} rows for {out['contract_no'].nunique()} contracts "
           f"({out.groupby('contract_no')['bidder_name'].nunique().sum()} bids) to {OUT}")

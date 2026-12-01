@@ -180,6 +180,7 @@ Every `/api/odot/*` endpoint takes `state=NY` (default) or `state=OR`. Responses
 | Data | Source | File |
 |---|---|---|
 | New York State DOT bid data, July–Oct 2026 lettings | [NYSDOT](https://www.dot.ny.gov) Bid Tabulations: "Bid Tabulation / Spread Report" PDFs (`data/nysdot/`), converted with `clean_nysdot.py` | `data/nysdot_2026_bid_items.csv` |
+| NYSDOT Pay Item Catalog (item descriptions and units for the New York bids) | [pic.dot.ny.gov](https://pic.dot.ny.gov), US Customary export to Excel | `data/nysdot/PIC_US_Customary_Export.xlsx` |
 | Oregon DOT 2025 bid data | [ODOT Bid Item Prices](https://www.oregon.gov/odot/business/pages/average_bid_item_prices.aspx), "2025 BID DATA" workbook, converted with `clean_odot.py` | `data/odot_2025_bid_items.csv` |
 | Producer Price Index: construction materials (WPUSI012011), steel mill products (WPU1017), ready-mix concrete (WPU1333) | U.S. Bureau of Labor Statistics via [FRED](https://fred.stlouisfed.org/series/WPUSI012011) | `data/ppi_construction.csv` |
 | Sample project materials, quotes, and POs | Fictional, written for this demo | `data/materials.csv`, `data/bids.csv`, `data/purchase_orders.csv` |
@@ -191,7 +192,9 @@ different work, so the app treats an item as its number plus its description and
 separate.
 
 NYSDOT's spread report names every bidder and gives each item's number, quantity, and unit price, but
-not its description or (except for lump sums) its unit, so New York items are labeled by number.
+not its description or (except for lump sums) its unit. Those come from NYSDOT's Pay Item Catalog, matched
+by item number; all 1,321 item numbers in the 2026 bids are in it. An item missing from the catalog would
+be labeled by its number.
 Extended amounts are quantity × unit price; for every contract, each bidder's total matches the total
 printed in the PDF to the cent. `vendor_ranking` is the bidder's position by that total. Change notices
 where all bids were rejected (D265817, D265849) have no bids and are skipped, as would be any section
@@ -200,6 +203,7 @@ marked as an alternate.
 To refresh the data, replace the CSV in `data/` and run `python -m sciq.seed` again. For a new ODOT year,
 download the workbook and run `python -m sciq.clean_odot "<workbook>.xlsx"` from `backend/`. For new
 NYSDOT lettings, add the PDFs (or a .zip of them) to `data/nysdot/` and run `python -m sciq.clean_nysdot`.
+It reports how many bid lines have no match in the pay item list; export a fresh `PIC_*.xlsx` if any don't.
 
 ### Project files (for importing your own project)
 | File | One row per | Columns |
