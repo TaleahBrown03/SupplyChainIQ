@@ -27,7 +27,7 @@ RENAME = {
 
 def clean(xlsx: str | Path) -> pd.DataFrame:
     raw = pd.read_excel(xlsx, sheet_name="BID DATA", header=None)
-    header_row = raw.index[raw.eq("CONTRACT NO.").any(axis=1)][0]
+    header_row = raw.index[raw.apply(lambda col: col.astype(str).str.strip()).eq("CONTRACT NO.").any(axis=1)][0]
     df = pd.read_excel(xlsx, sheet_name="BID DATA", header=header_row)
     df.columns = [str(c).strip() for c in df.columns]
     missing = set(RENAME) - set(df.columns)
@@ -44,5 +44,6 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     out = clean(sys.argv[1])
+    OUT.parent.mkdir(exist_ok=True)
     out.to_csv(OUT, index=False)
     print(f"Wrote {len(out):,} rows for {out['contract_no'].nunique()} contracts to {OUT}")

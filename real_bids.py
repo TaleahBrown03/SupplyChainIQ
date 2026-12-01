@@ -31,7 +31,14 @@ def load(path: Path | str = ODOT_CSV, include_unranked: bool = False) -> pd.Data
     df["bidder"] = df["vendor_ranking"].map(
         lambda r: "Unranked" if pd.isna(r) else f"Rank {int(r)}")
     df["item"] = df["item_description"].str.title() + " (" + df["units"] + ")"
-    return df
+    # The same item can appear on several lines of one contract (different
+    # sections of the job). Number those lines so they stay separate rows;
+    # sorting by quantity lines them up across bidders.
+    # Some item numbers (e.g. 0990 special items) are reused with different
+    # descriptions, so an item is the number plus its description.
+    df = df.sort_values(["contract_no", "bidder", "item_no", "item", "quantity"], kind="stable")
+    df["line"] = df.groupby(["contract_no", "bidder", "item_no", "item"]).cumcount()
+    return df.sort_index()
 
 
 def bidder_totals(df: pd.DataFrame) -> pd.DataFrame:
@@ -89,10 +96,11 @@ def leveling_sheet(df: pd.DataFrame, contract_no: str) -> pd.DataFrame:
     if c.empty:
         raise KeyError(contract_no)
     order = bidder_totals(c).sort_values("position")["bidder"].tolist()
-    prices = c.pivot_table(index=["item_no", "item", "quantity"], columns="bidder",
-                           values="unit_price", aggfunc="first")[order]
-    amounts = c.pivot_table(index=["item_no", "item", "quantity"], columns="bidder",
-                            values="extended_amount", aggfunc="first")[order]
+    keys = ["item_no", "line", "item", "quantity"]
+    prices = c.pivot_table(index=keys, columns="bidder", values="unit_price",
+                           aggfunc="first").reindex(columns=order)
+    amounts = c.pivot_table(index=keys, columns="bidder", values="extended_amount",
+                            aggfunc="first").reindex(columns=order)
     out = prices.copy()
     out.columns = [f"{b} unit price" for b in order]
     median = prices.median(axis=1)
@@ -108,20 +116,28 @@ def leveling_sheet(df: pd.DataFrame, contract_no: str) -> pd.DataFrame:
     else:
         out["low_vs_second"] = 0.0
     out["low_bidder_amount"] = amounts[order[0]]
-    return out.reset_index().sort_values("low_bidder_amount", ascending=False).reset_index(drop=True)
+    out = out.reset_index().drop(columns="line")
+    return out.sort_values("low_bidder_amount", ascending=False).reset_index(drop=True)
 
 
-def item_benchmark(df: pd.DataFrame, item_no: str) -> pd.DataFrame:
-    """Unit prices for one item on every contract that used it, by bid date."""
+def item_benchmark(df: pd.DataFrame, item_no: str, item: str | None = None) -> pd.DataFrame:
+    """Unit prices for one item on every contract that used it, by bid date.
+
+    Pass `item` (the description label) too for item numbers that ODOT reuses
+    for different work.
+    """
     i = df[df["item_no"] == item_no]
+    if item is not None:
+        i = i[i["item"] == item]
     low = bidder_totals(df[df["contract_no"].isin(i["contract_no"].unique())])
     low = low[low["position"] == 1][["contract_no", "bidder"]]
-    winning = i.merge(low, on=["contract_no", "bidder"])[["contract_no", "unit_price"]]
-    g = (i.groupby(["contract_no", "bid_date", "quarter", "project_name", "quantity"])
+    winning = i.merge(low, on=["contract_no", "bidder"])[["contract_no", "item", "line", "unit_price"]]
+    g = (i.groupby(["contract_no", "item", "line", "bid_date", "quarter", "project_name", "quantity"])
          ["unit_price"].agg(lowest="min", median="median", highest="max", bidders="count")
          .reset_index()
-         .merge(winning.rename(columns={"unit_price": "low_bidder_price"}), on="contract_no"))
-    return g.sort_values("bid_date").reset_index(drop=True)
+         .merge(winning.rename(columns={"unit_price": "low_bidder_price"}),
+                on=["contract_no", "item", "line"], how="left"))
+    return g.drop(columns=["item", "line"]).sort_values("bid_date").reset_index(drop=True)
 
 
 def common_items(df: pd.DataFrame, min_contracts: int = 15) -> pd.DataFrame:

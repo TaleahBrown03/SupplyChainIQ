@@ -298,3 +298,75 @@ def test_ppi_summary_and_escalation(tmp_path):
     deck = r["recommendations"].set_index("material_id").loc["M04", "leveled_total"]
     assert esc.loc["M04", "cost_of_waiting"] == pytest.approx(deck * 0.20 * 6 / 12)   # Metals uses steel
     assert esc.loc["M05", "ppi_series"] == "WPUSI012011"
+
+
+# ---------------------------------------------------------------- regression tests
+
+def test_runs_with_no_purchase_orders():
+    f = frames([material()], [bid("B1")])
+    r = e.run_all(f, settings())
+    assert r["suppliers"].loc[0, "pos"] == 0
+    assert r["kpis"]["late_pos"] == 0
+
+
+def test_po_for_material_not_marked_ordered_is_reported():
+    with pytest.raises(e.DataError, match="have a PO but status"):
+        frames([material(status="Awarded")], pos=[po()])
+
+
+def test_ordered_material_without_po_is_reported():
+    with pytest.raises(e.DataError, match="have no PO"):
+        frames([material(status="Ordered")])
+
+
+def test_two_pos_for_one_material_is_reported():
+    second = dict(po(), po_number="PO-2")
+    with pytest.raises(e.DataError, match="more than one PO"):
+        frames([material(status="Ordered")], pos=[po(), second])
+
+
+def test_po_without_promised_date_is_reported():
+    with pytest.raises(e.DataError, match="promised_date"):
+        frames([material(status="Ordered")], pos=[po(promised="")])
+
+
+def test_fractional_lead_time_is_reported():
+    with pytest.raises(e.DataError, match="whole weeks"):
+        frames([material()], [bid("B1", lead=2.5)])
+
+
+def test_tied_lowest_bid_is_not_called_faster_bidder():
+    f = frames([material()], [bid("B1", supplier="A", price=100),
+                              bid("B2", supplier="B", price=100)])
+    rec = e.run_all(f, settings())["recommendations"]
+    assert rec.loc[0, "action"] == "Award to lowest qualified bidder"
+
+
+def test_zero_budget_does_not_give_infinite_pct():
+    f = frames([material(budget=0)], [bid("B1")])
+    sup = e.run_all(f, settings())["suppliers"]
+    assert sup["avg_pct_vs_budget"].isna().all()
+
+
+def test_repeated_item_lines_stay_separate(tmp_path):
+    # Item A appears twice on the contract (e.g. two sections), with different quantities
+    rows = [("C1", "A", 10, 100, 1), ("C1", "A", 5, 100, 1),
+            ("C1", "A", 10, 110, 2), ("C1", "A", 5, 90, 2)]
+    path = tmp_path / "odot.csv"
+    odot_rows(rows).to_csv(path, index=False)
+    df = rb.load(path)
+    assert len(rb.leveling_sheet(df, "C1")) == 2
+    bench = rb.item_benchmark(df, "A")
+    assert len(bench) == 2
+    assert sorted(bench["low_bidder_price"]) == [100, 100]
+
+
+def test_reused_item_number_is_split_by_description(tmp_path):
+    df = odot_rows([("C1", "0990", 1, 100, 1), ("C1", "0990", 1, 900, 1)])
+    df["item_description"] = ["Signal modification", "Sign structure"]
+    path = tmp_path / "odot.csv"
+    df.to_csv(path, index=False)
+    df = rb.load(path)
+    assert len(rb.leveling_sheet(df, "C1")) == 2
+    bench = rb.item_benchmark(df, "0990", "Sign Structure (EACH)")
+    assert bench["low_bidder_price"].tolist() == [900]

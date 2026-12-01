@@ -38,7 +38,8 @@ def show(df: pd.DataFrame, money_cols=(), pct_cols=(), date_cols=(), highlight=N
     for c in pct_cols:
         view[c] = view[c].map(lambda v: "-" if pd.isna(v) else f"{v:+.1%}")
     for c in [c for c in view.columns if c == "quantity"]:
-        view[c] = view[c].map(lambda v: f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}")
+        view[c] = view[c].map(lambda v: "-" if pd.isna(v)
+                              else f"{v:,.0f}" if float(v).is_integer() else f"{v:,.2f}")
     for c in date_cols:
         view[c] = pd.to_datetime(view[c]).dt.strftime("%b %d, %Y").fillna("-")
     view = view.astype(object).where(view.notna(), "-").astype(str)
@@ -47,9 +48,9 @@ def show(df: pd.DataFrame, money_cols=(), pct_cols=(), date_cols=(), highlight=N
         col = highlight.replace("_", " ").capitalize()
         styled = view.style.apply(
             lambda r: [f"background-color: {RISK_COLORS.get(r[col], '')}"] * len(r), axis=1)
-        st.dataframe(styled, hide_index=True, use_container_width=True)
+        st.dataframe(styled, hide_index=True, width="stretch")
     else:
-        st.dataframe(view, hide_index=True, use_container_width=True)
+        st.dataframe(view, hide_index=True, width="stretch")
 
 
 # ---------------------------------------------------------------- sidebar
@@ -76,6 +77,10 @@ def sample_data():
 
 
 try:
+    given = [n for n, f in uploads.items() if f]
+    if given and len(given) < len(uploads):
+        st.sidebar.warning("Upload all three files to use your own data. "
+                           "Showing the sample project until then.")
     if all(uploads.values()):
         frames = e.validate({n: pd.read_csv(f, dtype={"csi_division": str})
                              for n, f in uploads.items()})
@@ -98,7 +103,8 @@ c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric("Materials tracked", k["materials"])
 c2.metric("Past order-by date", k["past_order_by"])
 c3.metric("Order within warning window", k["order_soon"])
-c4.metric("Late purchase orders", k["late_pos"])
+c4.metric("POs past promised date", k["po_past_promise"],
+          help="Open POs whose promised date has passed and nothing has been received.")
 c5.metric("Projected vs budget", money(k["projected"]),
           delta=money(k["projected"] - k["budget"]), delta_color="inverse")
 
@@ -138,18 +144,21 @@ with tabs[1]:
     lev = r["leveled"]
     st.caption("Showing materials that still need a purchase decision.")
     options = (lev.loc[lev["open"], ["material_id", "description"]].drop_duplicates()
-               .assign(label=lambda d: d.material_id + " " + d.description))
-    pick = st.selectbox("Material", options["label"])
-    mid = pick.split(" ")[0]
-    one = lev[lev["material_id"] == mid].copy()
-    one["result"] = one.apply(lambda x: "Recommended" if x.recommended else x.note, axis=1)
-    show(one[["supplier", "result", "unit_price", "material_cost", "freight", "exclusions",
-              "exclusion_allowance", "leveled_total", "vs_budget", "lead_time_weeks",
-              "arrives_if_ordered_today", "valid_until"]],
-         money_cols=["unit_price", "material_cost", "freight", "exclusion_allowance",
-                     "leveled_total", "vs_budget"],
-         date_cols=["arrives_if_ordered_today", "valid_until"])
-    st.bar_chart(one.set_index("supplier")["leveled_total"], horizontal=True)
+               .set_index("material_id")["description"])
+    mid = st.selectbox("Material", options.index,
+                       format_func=lambda m: f"{m} {options[m]}")
+    if mid is None:
+        st.info("Every material with bids has already been ordered.")
+    else:
+        one = lev[lev["material_id"] == mid].copy()
+        one["result"] = one.apply(lambda x: "Recommended" if x.recommended else x.note, axis=1)
+        show(one[["supplier", "result", "unit_price", "material_cost", "freight", "exclusions",
+                  "exclusion_allowance", "leveled_total", "vs_budget", "lead_time_weeks",
+                  "arrives_if_ordered_today", "valid_until"]],
+             money_cols=["unit_price", "material_cost", "freight", "exclusion_allowance",
+                         "leveled_total", "vs_budget"],
+             date_cols=["arrives_if_ordered_today", "valid_until"])
+        st.bar_chart(one.set_index("supplier")["leveled_total"], horizontal=True)
 
 # ---------------------------------------------------------------- schedule
 with tabs[2]:
@@ -219,10 +228,10 @@ with tabs[6]:
              date_cols=["bid_date"])
 
         st.markdown("#### Level one contract")
-        labels = summ["contract_no"] + " " + summ["project_name"]
+        names = summ.set_index("contract_no")["project_name"]
         default = int(summ["bidders"].idxmax())
-        chosen = st.selectbox("Contract", labels, index=default)
-        cno = chosen.split(" ")[0]
+        cno = st.selectbox("Contract", names.index, index=default,
+                           format_func=lambda c: f"{c} {names[c]}")
         one = od[od["contract_no"] == cno]
         totals = rb.bidder_totals(one)
         chart = totals.assign(label=totals["position"].map("{:02d}".format) + " · " + totals["bidder"])
@@ -251,10 +260,11 @@ with tabs[6]:
 
         st.markdown("#### Unit price benchmark")
         items = rb.common_items(od, min_contracts=8)
-        item_labels = items["item_no"] + " " + items["item"]
-        start = next((i for i, v in enumerate(items["item_no"]) if v == "0640-0100000M"), 0)
-        pick_item = st.selectbox("Bid item", item_labels.tolist(), index=start)
-        bench = rb.item_benchmark(od, pick_item.split(" ")[0])
+        items = items.reset_index(drop=True)
+        start = next((i for i, no in enumerate(items["item_no"]) if no == "0640-0100000M"), 0)
+        row = st.selectbox("Bid item", items.index, index=start,
+                           format_func=lambda i: f"{items.at[i, 'item_no']} {items.at[i, 'item']}")
+        bench = rb.item_benchmark(od, items.at[row, "item_no"], items.at[row, "item"])
         m1, m2, m3 = st.columns(3)
         m1.metric("Contracts using it", len(bench))
         m2.metric("Median winning price", money(bench["low_bidder_price"].median()))

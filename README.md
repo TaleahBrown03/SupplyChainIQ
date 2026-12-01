@@ -107,7 +107,13 @@ Run the tests with `pytest`.
 
 Status values: `Not bid`, `Bidding`, `Awarded`, `Ordered`, `Delivered`. The app checks for missing columns,
 unreadable dates, negative or non-numeric amounts, duplicate IDs, and bids or POs that point to a material
-that doesn't exist.
+that doesn't exist. It also checks that lead times are whole weeks, that every PO has an order date and a
+promised date, and that POs and statuses agree: each `Ordered` or `Delivered` material has exactly one PO,
+and only those materials have one.
+
+In the ODOT file, an item can appear on several lines of one contract, and some item numbers (such as
+`0990` special items) are reused for different work. The app treats an item as its number plus its
+description and keeps repeated lines separate.
 
 ## Files
 | File | Purpose |

@@ -46,6 +46,8 @@ def summary(ppi: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for col in ppi.columns:
         s = ppi[col].dropna()
+        if s.empty:
+            continue
         latest_date, latest = s.index[-1], s.iloc[-1]
 
         def change(months):

@@ -95,6 +95,9 @@ def validate(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         raise DataError(f"materials: unknown status values {sorted(unknown_status)}")
     if m["need_by_date"].isna().any():
         raise DataError("materials: every material needs a need_by_date")
+    for col in ("order_date", "promised_date"):
+        if p[col].isna().any():
+            raise DataError(f"purchase_orders: every PO needs a {col}")
 
     for name, df, cols in [
         ("materials", m, ["quantity", "budget_unit_cost"]),
@@ -106,12 +109,28 @@ def validate(frames: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
                                     errors="coerce")
             if df[col].isna().any() or (df[col] < 0).any():
                 raise DataError(f"{name}: {col} must be a number of zero or more")
+    if (b["lead_time_weeks"] % 1 != 0).any():
+        raise DataError("bids: lead_time_weeks must be whole weeks")
 
     known = set(m["material_id"])
     for name, df in [("bids", b), ("purchase_orders", p)]:
         orphans = set(df["material_id"]) - known
         if orphans:
             raise DataError(f"{name}: material_id not in materials: {sorted(orphans)}")
+
+    # One PO per material, and the material's status has to agree with it.
+    # Otherwise the schedule and budget would quietly disagree.
+    if p["material_id"].duplicated().any():
+        dupes = sorted(set(p.loc[p["material_id"].duplicated(), "material_id"]))
+        raise DataError(f"purchase_orders: more than one PO for {dupes} (one PO per material)")
+    status = m.set_index("material_id")["status"]
+    with_po = set(p["material_id"])
+    not_ordered = sorted(mid for mid in with_po if status[mid] not in ORDERED_STATUSES)
+    if not_ordered:
+        raise DataError(f"materials: {not_ordered} have a PO but status is not Ordered or Delivered")
+    no_po = sorted(set(status[status.isin(ORDERED_STATUSES)].index) - with_po)
+    if no_po:
+        raise DataError(f"materials: {no_po} are Ordered or Delivered but have no PO")
 
     b["exclusions"] = b["exclusions"].fillna("")
     return out
@@ -199,7 +218,7 @@ def recommendations(leveled: pd.DataFrame, materials: pd.DataFrame) -> pd.DataFr
             return "Send out for bids"
         if r.qualified_bids == 0:
             return "No bid meets schedule: expedite fastest bid or resequence work"
-        if r.supplier != r.lowest_supplier:
+        if r.leveled_total > r.lowest_total:
             return "Award to faster bidder (lowest bid misses schedule or expired)"
         return "Award to lowest qualified bidder"
 
@@ -322,7 +341,8 @@ def budget_summary(materials: pd.DataFrame, pos: pd.DataFrame,
 
 def supplier_scorecard(leveled: pd.DataFrame, po_table: pd.DataFrame) -> pd.DataFrame:
     """Per supplier: bids, price vs budget, recommendations, PO delivery record."""
-    b = leveled.assign(pct_vs_budget=leveled["vs_budget"] / leveled["budget"])
+    b = leveled.assign(
+        pct_vs_budget=leveled["vs_budget"] / leveled["budget"].where(leveled["budget"] > 0))
     g = b.groupby("supplier").agg(
         bids=("bid_id", "count"),
         avg_pct_vs_budget=("pct_vs_budget", "mean"),
@@ -337,6 +357,8 @@ def supplier_scorecard(leveled: pd.DataFrame, po_table: pd.DataFrame) -> pd.Data
             committed=("po_amount", "sum"),
         )
         g = g.join(p, how="left")
+    else:
+        g = g.assign(pos=0, late_pos=0, committed=0.0)
     g[["pos", "late_pos", "committed"]] = g[["pos", "late_pos", "committed"]].fillna(0)
     g["on_time_rate"] = (1 - g["late_pos"] / g["pos"]).where(g["pos"] > 0)
     g[["recommended", "pos", "late_pos"]] = g[["recommended", "pos", "late_pos"]].astype(int)
