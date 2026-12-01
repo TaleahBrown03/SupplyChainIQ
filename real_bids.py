@@ -1,0 +1,146 @@
+"""Analysis of real 2025 Oregon DOT bid results.
+
+Source: ODOT "2025 BID DATA" workbook (Bid Item Prices page), converted to
+data/odot_2025_bid_items.csv by clean_odot.py. Each row is one bidder's price
+for one bid item on one contract. Bidder names are not published in this file,
+so bidders are identified by ODOT's vendor ranking ("Rank 1", "Rank 2", ...).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+ODOT_CSV = Path(__file__).parent / "data" / "odot_2025_bid_items.csv"
+COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item_no",
+           "item_description", "units", "quantity", "unit_price", "extended_amount",
+           "vendor_ranking"]
+
+
+def load(path: Path | str = ODOT_CSV, include_unranked: bool = False) -> pd.DataFrame:
+    df = pd.read_csv(path, dtype={"contract_no": str, "item_no": str})
+    missing = set(COLUMNS) - set(df.columns)
+    if missing:
+        raise ValueError(f"ODOT file is missing columns: {sorted(missing)}")
+    df["bid_date"] = pd.to_datetime(df["bid_date"])
+    df["vendor_ranking"] = df["vendor_ranking"].astype("Int64")
+    if not include_unranked:
+        # ODOT leaves the ranking blank for a few bids and the file doesn't say
+        # why, so they are left out of the ranking analysis by default.
+        df = df[df["vendor_ranking"].notna()].copy()
+    df["bidder"] = df["vendor_ranking"].map(
+        lambda r: "Unranked" if pd.isna(r) else f"Rank {int(r)}")
+    df["item"] = df["item_description"].str.title() + " (" + df["units"] + ")"
+    return df
+
+
+def bidder_totals(df: pd.DataFrame) -> pd.DataFrame:
+    """Total of the listed items for each bidder on each contract.
+
+    `position` is this bidder's place when bidders are sorted by that total.
+    It can differ from ODOT's own ranking (see README).
+    """
+    t = (df.groupby(["contract_no", "bidder", "vendor_ranking"], dropna=False)
+         .agg(total=("extended_amount", "sum"), items=("item_no", "count"))
+         .reset_index())
+    t["position"] = t.groupby("contract_no")["total"].rank(method="first").astype(int)
+    low = t.groupby("contract_no")["total"].transform("min")
+    t["over_low_pct"] = t["total"] / low - 1
+    return t.sort_values(["contract_no", "position"]).reset_index(drop=True)
+
+
+def contract_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """One row per contract: bidders, low bid, gap to second, and spread."""
+    t = bidder_totals(df)
+    info = (df.groupby("contract_no")
+            .agg(bid_date=("bid_date", "first"), region=("region", "first"),
+                 project_name=("project_name", "first"),
+                 bid_items=("item_no", "nunique"))
+            .reset_index())
+
+    def per_contract(g):
+        totals = g.sort_values("total")["total"].tolist()
+        rank1 = g.loc[g["vendor_ranking"] == 1, "position"]
+        return pd.Series({
+            "bidders": len(g),
+            "low_total": totals[0],
+            "second_total": totals[1] if len(totals) > 1 else float("nan"),
+            "high_total": totals[-1],
+            "rank1_is_lowest_listed": bool((rank1 == 1).any()) if len(rank1) else False,
+        })
+
+    s = t.groupby("contract_no").apply(per_contract, include_groups=False).reset_index()
+    s["gap_to_second_pct"] = s["second_total"] / s["low_total"] - 1
+    s["high_over_low_pct"] = s["high_total"] / s["low_total"] - 1
+    return info.merge(s, on="contract_no").sort_values("bid_date").reset_index(drop=True)
+
+
+def leveling_sheet(df: pd.DataFrame, contract_no: str) -> pd.DataFrame:
+    """Bid leveling for one contract: every item, every bidder's unit price.
+
+    `low_vs_second` is how much more (+) or less (-) the lowest-total bidder
+    charged on the item than the second-lowest bidder. Items with large
+    values explain why the low bidder won. An item is flagged when one
+    bidder's price is at least 3x or at most 1/3 of the item's median price,
+    a common sign of scope confusion or an unbalanced bid. Only items worth at
+    least 0.5% of the low bid are flagged.
+    """
+    c = df[df["contract_no"] == contract_no]
+    if c.empty:
+        raise KeyError(contract_no)
+    order = bidder_totals(c).sort_values("position")["bidder"].tolist()
+    prices = c.pivot_table(index=["item_no", "item", "quantity"], columns="bidder",
+                           values="unit_price", aggfunc="first")[order]
+    amounts = c.pivot_table(index=["item_no", "item", "quantity"], columns="bidder",
+                            values="extended_amount", aggfunc="first")[order]
+    out = prices.copy()
+    out.columns = [f"{b} unit price" for b in order]
+    median = prices.median(axis=1)
+    out["median_unit_price"] = median
+    out["spread_pct"] = prices.max(axis=1) / prices.min(axis=1).where(prices.min(axis=1) > 0) - 1
+    ratio = prices.div(median.where(median > 0), axis=0)
+    # Only flag items big enough to matter: median extended amount of at
+    # least 0.5% of the low bid.
+    material = amounts.median(axis=1) >= 0.005 * amounts[order[0]].sum()
+    out["outlier_bid"] = ((ratio >= 3) | (ratio <= 1 / 3)).any(axis=1) & material
+    if len(order) > 1:
+        out["low_vs_second"] = amounts[order[0]] - amounts[order[1]]
+    else:
+        out["low_vs_second"] = 0.0
+    out["low_bidder_amount"] = amounts[order[0]]
+    return out.reset_index().sort_values("low_bidder_amount", ascending=False).reset_index(drop=True)
+
+
+def item_benchmark(df: pd.DataFrame, item_no: str) -> pd.DataFrame:
+    """Unit prices for one item on every contract that used it, by bid date."""
+    i = df[df["item_no"] == item_no]
+    low = bidder_totals(df[df["contract_no"].isin(i["contract_no"].unique())])
+    low = low[low["position"] == 1][["contract_no", "bidder"]]
+    winning = i.merge(low, on=["contract_no", "bidder"])[["contract_no", "unit_price"]]
+    g = (i.groupby(["contract_no", "bid_date", "quarter", "project_name", "quantity"])
+         ["unit_price"].agg(lowest="min", median="median", highest="max", bidders="count")
+         .reset_index()
+         .merge(winning.rename(columns={"unit_price": "low_bidder_price"}), on="contract_no"))
+    return g.sort_values("bid_date").reset_index(drop=True)
+
+
+def common_items(df: pd.DataFrame, min_contracts: int = 15) -> pd.DataFrame:
+    """Items used on many contracts, for the benchmark picker."""
+    g = (df.groupby(["item_no", "item"])
+         .agg(contracts=("contract_no", "nunique"), bids=("unit_price", "count"),
+              median_unit_price=("unit_price", "median"))
+         .reset_index())
+    return g[g["contracts"] >= min_contracts].sort_values("contracts", ascending=False)
+
+
+def headline(df: pd.DataFrame, summary: pd.DataFrame) -> dict:
+    return {
+        "contracts": int(summary.shape[0]),
+        "bid_lines": int(len(df)),
+        "first_bid": df["bid_date"].min(),
+        "last_bid": df["bid_date"].max(),
+        "low_bid_value": float(summary["low_total"].sum()),
+        "median_bidders": float(summary["bidders"].median()),
+        "median_gap_to_second": float(summary["gap_to_second_pct"].median()),
+        "rank1_mismatch": int((~summary["rank1_is_lowest_listed"]).sum()),
+    }
