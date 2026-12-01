@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-PPI_CSV = Path(__file__).parent / "data" / "ppi_construction.csv"
+PPI_CSV = Path(__file__).resolve().parents[2] / "data" / "ppi_construction.csv"
 
 SERIES_NAMES = {
     "WPUSI012011": "Construction materials (all)",
@@ -27,7 +27,12 @@ DEFAULT_SERIES = "WPUSI012011"
 
 def load(path: Path | str = PPI_CSV) -> pd.DataFrame:
     """Return a monthly table indexed by date with one column per series."""
-    df = pd.read_csv(path)
+    return prepare(pd.read_csv(path))
+
+
+def prepare(df: pd.DataFrame) -> pd.DataFrame:
+    """Clean a wide table: a date column plus one column per series ID."""
+    df = df.copy()
     date_col = next((c for c in df.columns if c.lower() in ("observation_date", "date")), None)
     if date_col is None:
         raise ValueError("PPI file needs an observation_date or DATE column")

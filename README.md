@@ -1,7 +1,7 @@
 # SupplyChainIQ
 Procurement & Project Materials Intelligence Platform
 
-SupplyChainIQ is a Python and Streamlit app that helps a construction project team buy the right materials,
+SupplyChainIQ is a procurement app (React frontend, Python + FastAPI backend, PostgreSQL) that helps a construction project team buy the right materials,
 from the right supplier, early enough to keep the job on schedule. It compares supplier bids on an equal
 basis, works backward from the date each material is needed on site to the latest safe order date, tracks
 purchase orders, and compares projected cost with budget by trade package.
@@ -53,7 +53,7 @@ nothing was received, at risk if the promise falls after or inside the buffer be
 **Projected cost** per package = committed PO amounts + recommended bid totals for items not yet ordered.
 Items with no bids yet are carried at budget.
 
-All settings (as-of date, buffer, warning window) can be changed in the sidebar.
+All settings (as-of date, buffer, warning window) can be changed in the bar at the top of every screen.
 
 ## Sample results (as of Dec 1, 2026, 2-week buffer)
 - **Switchgear** is past its order-by date and no bid can arrive in time, so the app recommends expediting
@@ -86,17 +86,60 @@ The ODOT file does not include bidder names, so bidders are labeled by ODOT's ra
 contracts have no ranking and are left out of the analysis. To refresh the price data, download the same
 series from FRED as CSV and replace `data/ppi_construction.csv`.
 
+## Tech stack
+| Layer | Technology |
+|---|---|
+| Frontend | React 18, TypeScript, Vite |
+| Styling and UI | Tailwind CSS, shadcn/ui (Radix) |
+| Charts and tables | Recharts, TanStack Table, TanStack Query |
+| Backend | Python, FastAPI, pandas |
+| Database | PostgreSQL (SQLAlchemy) |
+| Testing | pytest |
+
+All procurement rules live in Python (`backend/sciq/engine.py`, `real_bids.py`, `price_trends.py`).
+The API only loads data from PostgreSQL, calls those functions, and returns JSON; the React app only
+displays it. The tests check the rules directly and through the API.
+
 ## Run it
-Python 3.10 or newer:
+You need Python 3.10+, Node 20+, and Docker (for PostgreSQL).
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+# 1. Database
+docker compose up -d db
+
+# 2. Backend: install, load the CSVs into PostgreSQL, start the API on :8000
+cd backend
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-streamlit run app.py
+python -m sciq.seed
+uvicorn sciq.api:app --reload
+
+# 3. Frontend (new terminal): dev server on :5173, proxies /api to :8000
+cd frontend
+npm install
+npm run dev
 ```
 
-Run the tests with `pytest`.
+Open http://localhost:5173. To serve everything from one process instead, run `npm run build` in
+`frontend/`; FastAPI then serves the built app at http://localhost:8000. The API docs are at
+http://localhost:8000/docs.
+
+The database URL defaults to `postgresql+psycopg://sciq:sciq@localhost:5432/sciq` (matching
+`docker-compose.yml`); set `DATABASE_URL` to use another database.
+
+Run the tests from `backend/` with `pytest`. They use a temporary SQLite database, so PostgreSQL doesn't
+need to be running; set `TEST_DATABASE_URL` to run the API tests against PostgreSQL.
+
+## Screens
+- **Overview:** KPI cards, the late and at-risk materials, projected variance by package, and every
+  purchase recommendation
+- **Bid comparison:** pick a trade package, compare the supplier bids side by side (unit price, freight,
+  excluded scope and its allowance, evaluated total, schedule), and see the recommended supplier and why
+- **Order-by schedule, Purchase orders, Budget, Suppliers:** sortable, searchable tables with status
+  indicators; the supplier screen adds a price-vs-speed chart and a detail panel per supplier
+- **ODOT bid results:** contract leveling, why the low bidder won, outlier flags, and unit price benchmarks
+- **Price trends:** PPI charts and the cost of waiting to buy
+- **Project data:** import your own three CSVs (validated before anything is saved) or restore the sample
 
 ## Data files
 | File | One row per | Key columns |
@@ -116,14 +159,19 @@ In the ODOT file, an item can appear on several lines of one contract, and some 
 description and keeps repeated lines separate.
 
 ## Files
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| `engine.py` | Loading, validation, bid leveling, order-by dates, PO status, budget, supplier scorecard |
-| `real_bids.py` | Oregon DOT bid analysis: bidder totals, contract summary, leveling sheet, unit price benchmarks |
-| `price_trends.py` | PPI loading, price change summary, cost-of-waiting estimate |
-| `clean_odot.py` | Converts ODOT's Excel workbook into the tidy CSV the app reads |
-| `app.py` | Streamlit dashboard |
-| `tests/test_engine.py` | pytest tests for each rule plus checks on the sample data |
+| `backend/sciq/engine.py` | Validation, bid leveling, recommendations and their reasons, order-by dates, PO status, budget, supplier scorecard |
+| `backend/sciq/real_bids.py` | Oregon DOT bid analysis: bidder totals, contract summary, leveling sheet, unit price benchmarks |
+| `backend/sciq/price_trends.py` | PPI loading, price change summary, cost-of-waiting estimate |
+| `backend/sciq/db.py` | PostgreSQL schema and loading/saving DataFrames |
+| `backend/sciq/api.py` | FastAPI endpoints |
+| `backend/sciq/seed.py` | Creates the tables and loads the CSVs in `data/` |
+| `backend/sciq/clean_odot.py` | Converts ODOT's Excel workbook into the tidy CSV |
+| `backend/tests/` | pytest tests for each rule, the database round trip, and the API |
+| `frontend/src/pages/` | One React component per screen |
+| `frontend/src/components/` | Layout, TanStack data table, KPI cards, status badges, shadcn/ui components |
+| `docker-compose.yml` | Local PostgreSQL |
 
 ## Limitations
 - The sample project is fictional and small. Real lead times and prices vary by market and season.
@@ -140,3 +188,4 @@ description and keeps repeated lines separate.
 - Track submittal and shop-drawing approval dates, which often drive long-lead orders
 - Partial deliveries, change orders, and multiple POs per material
 - Export the action list to Excel for weekly procurement meetings
+- Sign-in and multiple projects

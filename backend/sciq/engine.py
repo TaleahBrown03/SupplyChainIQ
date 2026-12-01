@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 
 REQUIRED_COLUMNS = {
     "materials": [
@@ -394,3 +394,103 @@ def run_all(frames: dict[str, pd.DataFrame], s: Settings) -> dict:
         "suppliers": supplier_scorecard(leveled, po_table),
         "kpis": kpis(m, schedule, po_table, budget),
     }
+
+
+# ---------------------------------------------------------------- bid comparison
+
+def _money(x: float) -> str:
+    return f"${x:,.2f}" if abs(x) < 100 and x != int(x) else f"${x:,.0f}"
+
+
+def _lower_first(text: str) -> str:
+    return text[:1].lower() + text[1:]
+
+
+def bid_comparison(leveled: pd.DataFrame, recs: pd.DataFrame, materials: pd.DataFrame,
+                   material_id: str, s: Settings) -> dict:
+    """Side-by-side bids for one material, the recommendation, and why.
+
+    Returns the material, its bids (cheapest evaluated total first), the
+    recommended bid (if any), the action, and a list of plain-language reasons.
+    """
+    if material_id not in set(materials["material_id"]):
+        raise KeyError(material_id)
+    m = materials.set_index("material_id").loc[material_id]
+    budget = float(m["quantity"] * m["budget_unit_cost"])
+    latest_ok = m["need_by_date"] - pd.Timedelta(weeks=s.buffer_weeks)
+    bids = (leveled[leveled["material_id"] == material_id]
+            .sort_values("leveled_total").reset_index(drop=True))
+    rec_row = recs[recs["material_id"] == material_id]
+    action = rec_row["action"].iloc[0] if len(rec_row) else "Already ordered"
+    material = {
+        "material_id": material_id, "package": m["package"], "description": m["description"],
+        "unit": m["unit"], "quantity": float(m["quantity"]), "status": m["status"],
+        "budget": budget, "need_by_date": m["need_by_date"], "latest_safe_delivery": latest_ok,
+    }
+    out = {"material": material, "bids": bids, "recommended_bid_id": None,
+           "action": action, "reasons": []}
+    reasons = out["reasons"]
+
+    if m["status"] in ORDERED_STATUSES:
+        reasons.append("This material is already ordered. Bids are kept for the supplier record.")
+        return out
+    if bids.empty:
+        reasons.append("No bids received yet. Send the package out for bids.")
+        return out
+
+    qualified = bids[bids["qualified"]]
+    lowest_price = bids.loc[bids["unit_price"].idxmin()]
+
+    if qualified.empty:
+        fastest = bids.sort_values(["lead_time_weeks", "leveled_total"]).iloc[0]
+        out["recommended_bid_id"] = fastest["bid_id"]
+        late = (fastest["arrives_if_ordered_today"] - latest_ok).days
+        reasons.append(f"No bid is both valid and able to arrive by {latest_ok:%b %d, %Y} "
+                       f"(need-by date minus the {s.buffer_weeks}-week buffer).")
+        reasons.append(f"{fastest['supplier']} is the fastest at {int(fastest['lead_time_weeks'])} "
+                       f"weeks, arriving {fastest['arrives_if_ordered_today']:%b %d, %Y}, "
+                       f"{late} days late. Ask them to expedite, or resequence the work.")
+        return out
+
+    rec = qualified.iloc[0]
+    out["recommended_bid_id"] = rec["bid_id"]
+    n = len(qualified)
+    reasons.append(f"Lowest evaluated total of the {n} qualified bid{'s' if n > 1 else ''}: "
+                   f"{_money(rec['leveled_total'])}.")
+    if n > 1:
+        nxt = qualified.iloc[1]
+        reasons.append(f"{_money(nxt['leveled_total'] - rec['leveled_total'])} less than "
+                       f"{nxt['supplier']}, the next qualified bid.")
+
+    # Explain each bid that looks cheaper on paper but lost.
+    for _, b in bids.iterrows():
+        if b["bid_id"] == rec["bid_id"]:
+            continue
+        cheaper_unit = b["bid_id"] == lowest_price["bid_id"] and b["unit_price"] < rec["unit_price"]
+        if not b["qualified"] and b["leveled_total"] < rec["leveled_total"]:
+            reasons.append(f"{b['supplier']} would be {_money(rec['leveled_total'] - b['leveled_total'])} "
+                           f"cheaper, but {b['note']}.")
+        elif cheaper_unit:
+            adders = []
+            if b["freight"] > rec["freight"]:
+                adders.append(f"{_money(b['freight'])} freight")
+            if b["exclusion_allowance"] > 0:
+                adders.append(f"{_money(b['exclusion_allowance'])} to cover excluded "
+                              f"{_lower_first(b['exclusions']) or 'scope'}")
+            why = " and ".join(adders) if adders else "its other costs"
+            reasons.append(f"{b['supplier']} quoted the lowest unit price "
+                           f"({_money(b['unit_price'])}/{m['unit']}), but {why} bring its "
+                           f"evaluated total to {_money(b['leveled_total'])}.")
+
+    spare = (latest_ok - rec["arrives_if_ordered_today"]).days
+    when = (f"{spare} days before the latest safe delivery date" if spare > 0
+            else "right at the latest safe delivery date, with no float left")
+    reasons.append(f"Arrives {rec['arrives_if_ordered_today']:%b %d, %Y} if ordered today, {when}.")
+    diff = rec["leveled_total"] - budget
+    pct = diff / budget if budget else float("nan")
+    reasons.append(f"{_money(abs(diff))} {'over' if diff > 0 else 'under'} budget"
+                   + (f" ({abs(pct):.1%})." if budget else "."))
+    if rec["exclusions"]:
+        reasons.append(f"{rec['supplier']} excludes {_lower_first(rec['exclusions'])}; "
+                       f"{_money(rec['exclusion_allowance'])} is carried to cover it.")
+    return out

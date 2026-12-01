@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-ODOT_CSV = Path(__file__).parent / "data" / "odot_2025_bid_items.csv"
+ODOT_CSV = Path(__file__).resolve().parents[2] / "data" / "odot_2025_bid_items.csv"
 COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item_no",
            "item_description", "units", "quantity", "unit_price", "extended_amount",
            "vendor_ranking"]
@@ -19,6 +19,12 @@ COLUMNS = ["bid_date", "quarter", "contract_no", "region", "project_name", "item
 
 def load(path: Path | str = ODOT_CSV, include_unranked: bool = False) -> pd.DataFrame:
     df = pd.read_csv(path, dtype={"contract_no": str, "item_no": str})
+    return prepare(df, include_unranked)
+
+
+def prepare(df: pd.DataFrame, include_unranked: bool = False) -> pd.DataFrame:
+    """Check columns and add the bidder, item, and line fields used below."""
+    df = df.copy()
     missing = set(COLUMNS) - set(df.columns)
     if missing:
         raise ValueError(f"ODOT file is missing columns: {sorted(missing)}")

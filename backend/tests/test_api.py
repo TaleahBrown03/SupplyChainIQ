@@ -1,0 +1,141 @@
+"""API tests. They use a temporary SQLite database, so Postgres isn't needed
+to run them; set TEST_DATABASE_URL to run the same tests against Postgres."""
+import io
+import os
+
+import pandas as pd
+import pytest
+from fastapi.testclient import TestClient
+
+from sciq import api, db, seed
+from sciq import engine as e
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    url = os.environ.get("TEST_DATABASE_URL") or \
+        f"sqlite:///{tmp_path_factory.mktemp('db') / 'test.db'}"
+    eng = db.get_engine(url)
+    db.metadata.drop_all(eng)
+    seed.seed(eng)
+    api.store = api.Store(eng)
+    yield TestClient(api.app)
+    api.store = None
+
+
+def test_dashboard_matches_engine(client):
+    d = client.get("/api/dashboard").json()
+    expected = e.run_all(e.load_data(), e.Settings(as_of=pd.Timestamp("2026-12-01")))["kpis"]
+    assert d["kpis"] == expected
+    assert d["attention"][0]["material_id"] == "M11"
+    assert d["attention"][0]["level"] == "critical"
+
+
+def test_settings_change_results(client):
+    base = client.get("/api/schedule").json()
+    later = client.get("/api/schedule", params={"as_of": "2027-03-01", "buffer_weeks": 4}).json()
+    risk = lambda rows: {r["material_id"]: r["risk"] for r in rows}
+    assert risk(base) != risk(later)
+
+
+def test_invalid_settings_rejected(client):
+    assert client.get("/api/schedule", params={"buffer_weeks": -1}).status_code == 422
+
+
+def test_comparison_explains_recommendation(client):
+    c = client.get("/api/materials/M08/comparison").json()
+    rec = next(b for b in c["bids"] if b["bid_id"] == c["recommended_bid_id"])
+    assert rec["leveled_total"] == min(b["leveled_total"] for b in c["bids"] if b["qualified"])
+    assert any("lowest unit price" in r for r in c["reasons"])
+    assert c["material"]["package"] == "Plumbing"
+
+
+def test_comparison_without_qualified_bid_points_to_fastest(client):
+    c = client.get("/api/materials/M11/comparison").json()
+    assert "expedite" in c["action"]
+    fastest = min(c["bids"], key=lambda b: b["lead_time_weeks"])
+    assert c["recommended_bid_id"] == fastest["bid_id"]
+
+
+def test_unknown_material_is_404(client):
+    assert client.get("/api/materials/NOPE/comparison").status_code == 404
+
+
+def test_packages_cover_all_materials(client):
+    pk = client.get("/api/packages").json()
+    assert sum(len(p["materials"]) for p in pk) == 13
+
+
+def test_supplier_detail(client):
+    name = client.get("/api/suppliers").json()[0]["supplier"]
+    d = client.get(f"/api/suppliers/{name}").json()
+    assert d["scorecard"]["supplier"] == name and len(d["bids"]) >= 1
+
+
+def csv_bytes(df):
+    return io.BytesIO(df.to_csv(index=False).encode())
+
+
+def sample_files(materials=None):
+    f = seed.load_sample_project()
+    if materials is not None:
+        f["materials"] = materials
+    return {n: (f"{n}.csv", csv_bytes(df), "text/csv") for n, df in f.items()}
+
+
+def test_bad_import_is_rejected_and_keeps_old_data(client):
+    m = seed.load_sample_project()["materials"]
+    m.loc[0, "status"] = "Lost"
+    r = client.post("/api/project/import", files=sample_files(m))
+    assert r.status_code == 400 and "unknown status" in r.json()["detail"]
+    assert client.get("/api/dashboard").json()["kpis"]["materials"] == 13
+
+
+def test_import_replaces_data_then_reset_restores(client):
+    m = seed.load_sample_project()["materials"]
+    m.loc[m["material_id"] == "M04", "quantity"] = 40000
+    assert client.post("/api/project/import", files=sample_files(m)).status_code == 200
+    budget = {b["package"]: b for b in client.get("/api/budget").json()}
+    assert budget["Metals"]["budget"] > 0
+    deck = next(x for x in client.get("/api/materials/M04/comparison").json()["bids"])
+    assert deck["material_cost"] == deck["unit_price"] * 40000
+    assert client.post("/api/project/reset").status_code == 200
+    deck = next(x for x in client.get("/api/materials/M04/comparison").json()["bids"])
+    assert deck["material_cost"] == deck["unit_price"] * 98000
+
+
+def test_odot_endpoints(client):
+    if client.get("/api/meta").json()["has_odot"] is False:
+        pytest.skip("ODOT data not present")
+    s = client.get("/api/odot/summary").json()
+    assert s["headline"]["contracts"] == 59
+    cno = s["contracts"][0]["contract_no"]
+    c = client.get(f"/api/odot/contracts/{cno}").json()
+    assert c["bidders"] and len(c["totals"]) == len(c["bidders"])
+    assert client.get("/api/odot/contracts/NOPE").status_code == 404
+    b = client.get("/api/odot/benchmark", params={"item_no": "0640-0100000M"}).json()
+    assert b["contracts"] == len(b["rows"]) > 0
+
+
+def test_prices_and_escalation(client):
+    if client.get("/api/meta").json()["has_ppi"] is False:
+        pytest.skip("PPI data not present")
+    p = client.get("/api/prices").json()
+    assert {s["series"] for s in p["summary"]} >= {"WPUSI012011"}
+    esc = client.get("/api/prices/escalation", params={"delay_months": 6}).json()
+    assert esc["total"] == pytest.approx(sum(r["cost_of_waiting"] or 0 for r in esc["rows"]))
+
+
+def test_db_round_trip_matches_csv(client):
+    eng = api.store.engine
+    a, b = db.load_project(eng), e.load_data()
+
+    def norm(df):
+        return df.apply(lambda c: c.astype("datetime64[us]")
+                        if pd.api.types.is_datetime64_any_dtype(c) else c)
+    a, b = {k: norm(v) for k, v in a.items()}, {k: norm(v) for k, v in b.items()}
+    for name in a:
+        pd.testing.assert_frame_equal(
+            a[name].sort_values(a[name].columns[0]).reset_index(drop=True)[b[name].columns],
+            b[name].sort_values(b[name].columns[0]).reset_index(drop=True),
+            check_dtype=False)

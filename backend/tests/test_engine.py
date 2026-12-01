@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import engine as e  # noqa: E402
+from sciq import engine as e  # noqa: E402
 
 AS_OF = pd.Timestamp("2026-12-01")
 
@@ -219,17 +219,9 @@ def test_sample_data_results():
     assert r["kpis"]["late_pos"] == 2
 
 
-def test_dashboard_runs():
-    from streamlit.testing.v1 import AppTest
-    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=60)
-    at.run()
-    assert not at.exception
-    assert at.title[0].value == "SupplyChainIQ"
-
-
 # ---------------------------------------------------------------- real ODOT bids
-import real_bids as rb  # noqa: E402
-import price_trends as pt  # noqa: E402
+from sciq import real_bids as rb  # noqa: E402
+from sciq import price_trends as pt  # noqa: E402
 
 
 def odot_rows(rows):

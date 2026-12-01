@@ -3,7 +3,7 @@
 Download "2025 BID DATA" from the ODOT Bid Item Prices page
 (https://www.oregon.gov/odot/business/pages/average_bid_item_prices.aspx), then run:
 
-    python clean_odot.py "2025 - BID DATA PROGRAM.xlsx"
+    cd backend && python -m sciq.clean_odot "2025 - BID DATA PROGRAM.xlsx"
 
 Writes data/odot_2025_bid_items.csv. Values are copied as published; only the
 column names are changed and blank title rows are dropped.
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-OUT = Path(__file__).parent / "data" / "odot_2025_bid_items.csv"
+OUT = Path(__file__).resolve().parents[2] / "data" / "odot_2025_bid_items.csv"
 RENAME = {
     "BID DATE": "bid_date", "YEAR": "year", "QUARTER": "quarter",
     "CONTRACT NO.": "contract_no", "REGION": "region", "PROJECT NAME": "project_name",
