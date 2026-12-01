@@ -1,0 +1,5 @@
+po_number,material_id,supplier,order_date,promised_date,received_date,po_amount
+PO-1001,M02,Hudson Rebar Co.,2026-10-05,2026-11-20,2026-11-24,547700
+PO-1002,M01,Empire Ready-Mix,2026-11-02,2026-12-08,,518400
+PO-1003,M03,Atlantic Steel Fabricators,2026-09-14,2027-02-01,,2673000
+PO-1004,M10,Metro Sheet Metal,2026-10-12,2026-11-25,,535500
