@@ -56,11 +56,11 @@ every number updates to match.
 <table>
   <tr>
     <td><img src="docs/screenshots/overview.png" alt="Overview" /></td>
-    <td><img src="docs/screenshots/odot-bids.png" alt="ODOT bid results" /></td>
+    <td><img src="docs/screenshots/odot-bids.png" alt="DOT bids page for New York: NY/OR toggle, contract leveling and named contractors" /></td>
   </tr>
   <tr>
     <td align="center">Overview</td>
-    <td align="center">ODOT bid results</td>
+    <td align="center">DOT bids: New York contracts with named contractors (NY/OR toggle)</td>
   </tr>
 </table>
 

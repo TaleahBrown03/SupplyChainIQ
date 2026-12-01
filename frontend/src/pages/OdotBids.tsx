@@ -172,7 +172,7 @@ function ContractDetail({ state, contractNo }: { state: DotState; contractNo: st
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
-            <p className="mt-1 text-xs text-muted-foreground">{named ? "Position by total, then the contractor's name as NYSDOT published it." : "Position by total comes first; ODOT's own rank follows the dot."}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{named ? "Position by total, then the contractor's name (from NYSDOT's tabulation)." : "Position by total comes first; ODOT's own rank follows the dot."}</p>
           </div>
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -285,13 +285,16 @@ function LevelingSheet({ lines, bidders }: { lines: OdotLine[]; bidders: string[
 function Contractors({ state }: { state: DotState }) {
   const { data, error, isLoading } = useContractors(state);
   const columns = useMemo<ColumnDef<Contractor>[]>(() => [
-    { accessorKey: "contractor", header: "Contractor", cell: ({ getValue }) => <span className="font-medium text-navy-900">{displayName(getValue<string>())}</span> },
-    { accessorKey: "contracts_bid", header: "Contracts bid", meta: { align: "right" } },
-    { accessorKey: "contracts_won", header: "Won", meta: { align: "right" } },
-    { accessorKey: "win_rate", header: "Win rate", meta: { align: "right" }, cell: ({ getValue }) => pct(getValue<number>(), { digits: 0 }) },
-    { accessorKey: "won_value", header: "Low bids won", meta: { align: "right" }, cell: ({ getValue }) => money(getValue<number>()) },
-    { accessorKey: "median_over_low_when_lost", header: "Median above low, when lost", meta: { align: "right" },
-      cell: ({ getValue }) => pct(getValue<number | null>()) },
+    { accessorKey: "contractor", header: "Contractor", meta: { className: "w-full min-w-[260px] max-w-0 px-2" }, cell: ({ getValue }) => {
+      const name = displayName(getValue<string>());
+      return <div className="truncate font-medium text-navy-900" title={name}>{name}</div>; } },
+    { accessorKey: "contracts_bid", header: () => <TwoLine a="Contracts" b="bid" />, meta: { align: "right", className: "whitespace-nowrap px-2" } },
+    { accessorKey: "contracts_won", header: "Won", meta: { align: "right", className: "whitespace-nowrap px-2" } },
+    { accessorKey: "win_rate", header: () => <TwoLine a="Win" b="rate" />, meta: { align: "right", className: "whitespace-nowrap px-2" }, cell: ({ getValue }) => pct(getValue<number>(), { digits: 0 }) },
+    { accessorKey: "won_value", header: () => <TwoLine a="Low bids" b="won" />, meta: { align: "right", className: "whitespace-nowrap px-2" }, cell: ({ getValue }) =>
+      <span title={money(getValue<number>())}>{moneyShort(getValue<number>())}</span> },
+    { accessorKey: "median_over_low_when_lost", header: () => <TwoLine a="Above low" b="when lost" />, meta: { align: "right", className: "whitespace-nowrap px-2" },
+      cell: ({ getValue }) => <span title="Median percent above the low bid on contracts they lost">{pct(getValue<number | null>())}</span> },
   ], []);
   if (isLoading) return <Skeleton className="h-96" />;
   if (error || !data) return <ErrorCard error={error} />;
