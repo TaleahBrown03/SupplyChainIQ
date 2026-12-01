@@ -252,13 +252,16 @@ SupplyChainIQ/
 cd backend
 pytest
 ```
-77 tests cover each procurement rule, the data checks, the NYSDOT PDF parser, the DOT and price analysis,
+81 tests cover each procurement rule, the data checks, the NYSDOT PDF parser and pay item matching, the DOT and price analysis,
 that the vectorized rules match the earlier row-by-row versions exactly, the database round
 trip (loading from PostgreSQL gives the same results as the CSVs), and every API endpoint, including
 rejected imports. The tests use a temporary SQLite database, so PostgreSQL doesn't need to be running. To
 run the API tests against PostgreSQL, set `TEST_DATABASE_URL`.
 
-To check the frontend types and build: `npm run build` in `frontend/`.
+To lint the frontend and check its types and build: `npm run lint` and `npm run build` in `frontend/`.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the backend tests, the frontend lint, and the frontend
+build on every pull request and on pushes to `main`.
 
 ## Limitations
 - The sample project is fictional and small. Real lead times and prices vary by market and season.
